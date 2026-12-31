@@ -1,11 +1,15 @@
 const { neon } = require('@neondatabase/serverless');
 
+let cachedSql = null;
+
 function getDb() {
-  const connectionString = process.env.DATABASE_URL;
+  if (cachedSql) return cachedSql;
+  const connectionString = process.env.PXN_DATABASE_URL || process.env.DATABASE_URL;
   if (!connectionString) {
-    throw new Error('DATABASE_URL environment variable is not defined.');
+    throw new Error('PXN_DATABASE_URL or DATABASE_URL environment variable is not defined.');
   }
-  return neon(connectionString);
+  cachedSql = neon(connectionString);
+  return cachedSql;
 }
 
 let schemaInitialized = false;
@@ -51,6 +55,17 @@ async function initSchema() {
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
   `);
+
+  await sql.query(`
+    CREATE INDEX IF NOT EXISTS idx_fleet_commands_poll
+      ON fleet_commands (device_id, status, created_at);
+  `);
+
+  await sql.query(`
+    CREATE INDEX IF NOT EXISTS idx_fleet_devices_last_seen
+      ON fleet_devices (last_seen DESC);
+  `);
+
   schemaInitialized = true;
 }
 

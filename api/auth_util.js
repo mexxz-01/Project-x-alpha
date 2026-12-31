@@ -6,7 +6,11 @@ const SESSION_MAX_AGE_SEC = 30 * 24 * 3600; // 30 days
 
 // Secret key for HMAC signing tokens
 function getSecretKey() {
-  return process.env.SECRET_KEY || process.env.NEON_REALTIME_SECRET || 'pxn_secure_edge_hmac_secret_key_32chars_min';
+  const key = process.env.SECRET_KEY || process.env.NEON_REALTIME_SECRET;
+  if (!key) {
+    throw new Error('SECRET_KEY or NEON_REALTIME_SECRET environment variable must be set.');
+  }
+  return key;
 }
 
 // Trusted origins for CORS
@@ -40,8 +44,9 @@ function setCorsHeaders(req, res) {
 }
 
 // Mint cryptographically signed tamper-proof session token
-function mintSessionToken(role = 'admin') {
+function mintSessionToken(role = 'admin', extraClaims = {}) {
   const payload = {
+    ...extraClaims,
     role,
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SEC,
@@ -60,7 +65,9 @@ function verifySessionToken(token) {
   const [data, sig] = parts;
   try {
     const expectedSig = crypto.createHmac('sha256', getSecretKey()).update(data).digest('base64url');
-    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
+    const sigBuf = Buffer.from(sig);
+    const expectedBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
     const payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf-8'));
@@ -88,13 +95,13 @@ function parseCookies(req) {
   return list;
 }
 
-// Authenticate request via Cookie or Authorization: Bearer
+// Authenticate request via Cookie or Authorization: Bearer (admin session only)
 function authenticateRequest(req) {
   // 1. Check HttpOnly cookie
   const cookies = parseCookies(req);
   if (cookies[COOKIE_NAME]) {
     const session = verifySessionToken(cookies[COOKIE_NAME]);
-    if (session) return session;
+    if (session && session.role !== 'agent') return session;
   }
 
   // 2. Check Authorization Bearer header
@@ -102,10 +109,42 @@ function authenticateRequest(req) {
   if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
     const rawToken = authHeader.substring(7).trim();
     const session = verifySessionToken(rawToken);
-    if (session) return session;
+    if (session && session.role !== 'agent') return session;
   }
 
   return null;
+}
+
+// Authenticate a host agent (scoped agent token, admin session, or configured AGENT_SECRET)
+function authenticateAgent(req, deviceId = '') {
+  const agentSecret = process.env.AGENT_SECRET;
+  const agentKey = req.headers['x-agent-key'];
+  if (agentSecret && typeof agentKey === 'string') {
+    const a = Buffer.from(agentKey);
+    const b = Buffer.from(agentSecret);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+      return { role: 'agent', device_id: deviceId || '*' };
+    }
+  }
+
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    const rawToken = authHeader.substring(7).trim();
+    if (agentSecret) {
+      const a = Buffer.from(rawToken);
+      const b = Buffer.from(agentSecret);
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        return { role: 'agent', device_id: deviceId || '*' };
+      }
+    }
+    const session = verifySessionToken(rawToken);
+    if (session) {
+      if (session.role !== 'agent') return session;
+      if (!deviceId || session.device_id === deviceId) return session;
+    }
+  }
+
+  return authenticateRequest(req);
 }
 
 // In-memory rate limiting map: ip -> { count, resetTime }
@@ -130,5 +169,6 @@ module.exports = {
   mintSessionToken,
   verifySessionToken,
   authenticateRequest,
+  authenticateAgent,
   checkRateLimit
 };

@@ -44,6 +44,7 @@ $EXE_URL = "https://github.com/mexxz-01/Project-x-alpha/raw/main/dist/Project-X-
 $computer = $env:COMPUTERNAME
 $devName = $computer
 $deviceId = "pc_" + ($computer.ToLower() -replace '[^a-z0-9_-]', '_')
+$script:AgentToken = $env:PXN_AGENT_TOKEN
 
 function Get-TunnelUrl {
     if (Test-Path $PublicUrlFile) {
@@ -141,13 +142,18 @@ function Send-FleetHeartbeat {
         }
 
         $bodyJson = $bodyObj | ConvertTo-Json -Depth 5
-        Invoke-RestMethod -Uri "$BackendUrl/api/devices" -Method Post -Body $bodyJson -ContentType "application/json" -TimeoutSec 8 | Out-Null
+        $headers = @{}
+        if ($script:AgentToken) { $headers["Authorization"] = "Bearer $($script:AgentToken)" }
+        $hbRes = Invoke-RestMethod -Uri "$BackendUrl/api/devices" -Method Post -Body $bodyJson -ContentType "application/json" -Headers $headers -TimeoutSec 8
+        if ($hbRes.agent_token) { $script:AgentToken = $hbRes.agent_token }
     } catch {}
 }
 
 function Poll-FleetCommands {
     try {
-        $pollRes = Invoke-RestMethod -Uri "$BackendUrl/api/commands?device_id=$deviceId&poll=1" -Method Get -TimeoutSec 6
+        $headers = @{}
+        if ($script:AgentToken) { $headers["Authorization"] = "Bearer $($script:AgentToken)" }
+        $pollRes = Invoke-RestMethod -Uri "$BackendUrl/api/commands?device_id=$deviceId&poll=1" -Method Get -Headers $headers -TimeoutSec 6
         if ($pollRes.ok -and $pollRes.command) {
             $cmd = $pollRes.command
             $cmdId = $cmd.id
@@ -199,7 +205,9 @@ function Poll-FleetCommands {
                 }
             } | ConvertTo-Json -Depth 5
 
-            Invoke-RestMethod -Uri "$BackendUrl/api/commands" -Method Post -Body $resBody -ContentType "application/json" -TimeoutSec 8 | Out-Null
+            $postHeaders = @{}
+            if ($script:AgentToken) { $postHeaders["Authorization"] = "Bearer $($script:AgentToken)" }
+            Invoke-RestMethod -Uri "$BackendUrl/api/commands" -Method Post -Body $resBody -ContentType "application/json" -Headers $postHeaders -TimeoutSec 8 | Out-Null
         }
     } catch {}
 }
@@ -220,11 +228,11 @@ while ($true) {
     Poll-FleetCommands
 
     $loopCounter++
-    if ($loopCounter -ge 5) {
+    if ($loopCounter -ge 4) {
         $loopCounter = 0
         Ensure-TunnelAndServer
         Send-FleetHeartbeat
     }
 
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds 15
 }

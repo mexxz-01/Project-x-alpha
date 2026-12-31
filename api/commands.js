@@ -1,5 +1,5 @@
 const { getDb, initSchema } = require('./db');
-const { setCorsHeaders, authenticateRequest } = require('./auth_util');
+const { setCorsHeaders, authenticateRequest, authenticateAgent } = require('./auth_util');
 const crypto = require('crypto');
 
 module.exports = async function handler(req, res) {
@@ -19,26 +19,29 @@ module.exports = async function handler(req, res) {
       const commandId = String(req.query.id || req.query.command_id || '').trim();
       const isPoll = req.query.poll === '1' || req.query.poll === 'true';
 
-      // Agent polling for work (agent workers poll with device_id)
+      // Agent polling for work (authenticated, atomic claim in a single round-trip)
       if (isPoll && deviceId) {
+        const agent = authenticateAgent(req, deviceId);
+        if (!agent) {
+          return res.status(401).json({ ok: false, error: 'Unauthorized: Agent authentication required to poll commands.' });
+        }
+
         const rows = await sql.query(
-          `SELECT id, device_id, command, payload, status, created_at
-           FROM fleet_commands
-           WHERE device_id = $1 AND status = 'pending'
-           ORDER BY created_at ASC
-           LIMIT 1;`,
+          `UPDATE fleet_commands
+           SET status = 'running'
+           WHERE id = (
+             SELECT id
+             FROM fleet_commands
+             WHERE device_id = $1 AND status = 'pending'
+             ORDER BY created_at ASC
+             LIMIT 1
+             FOR UPDATE SKIP LOCKED
+           )
+           RETURNING id, device_id, command, payload, status, created_at;`,
           [deviceId]
         );
 
-        if (rows.length > 0) {
-          const cmd = rows[0];
-          await sql.query(
-            `UPDATE fleet_commands SET status = 'running' WHERE id = $1;`,
-            [cmd.id]
-          );
-          return res.status(200).json({ ok: true, command: cmd });
-        }
-        return res.status(200).json({ ok: true, command: null });
+        return res.status(200).json({ ok: true, command: rows[0] || null });
       }
 
       // Querying commands or inspection requires user authentication
@@ -81,8 +84,13 @@ module.exports = async function handler(req, res) {
     if (req.method === 'POST') {
       const body = req.body || {};
 
-      // A: Agent returning execution result (Agent reporting)
+      // A: Agent returning execution result (authenticated agent reporting)
       if (body.action === 'result' || (body.command_id && (body.result !== undefined || body.error !== undefined))) {
+        const agent = authenticateAgent(req);
+        if (!agent) {
+          return res.status(401).json({ ok: false, error: 'Unauthorized: Agent authentication required to report command results.' });
+        }
+
         const cmdId = String(body.command_id || body.id || '').trim();
         const status = body.status === 'failed' || body.error ? 'failed' : 'completed';
         const resultPayload = JSON.stringify(body.result || { output: body.output, error: body.error } || {});
@@ -120,6 +128,15 @@ module.exports = async function handler(req, res) {
          VALUES ($1, $2, $3, $4::jsonb, 'pending', NOW());`,
         [cmdId, deviceId, command, payload]
       );
+
+      // Periodically prune old completed/failed commands (>24h) to keep index lean
+      if (Math.random() < 0.05) {
+        sql.query(
+          `DELETE FROM fleet_commands
+           WHERE status IN ('completed', 'failed')
+             AND created_at < NOW() - INTERVAL '24 hours';`
+        ).catch(() => {});
+      }
 
       return res.status(200).json({
         ok: true,

@@ -1,5 +1,5 @@
 const { getDb, initSchema } = require('./db');
-const { setCorsHeaders, authenticateRequest } = require('./auth_util');
+const { setCorsHeaders, authenticateRequest, authenticateAgent, mintSessionToken } = require('./auth_util');
 
 module.exports = async function handler(req, res) {
   setCorsHeaders(req, res);
@@ -55,6 +55,10 @@ module.exports = async function handler(req, res) {
         return res.status(400).json({ error: 'Device ID is required.' });
       }
 
+      if (process.env.AGENT_SECRET && !authenticateAgent(req, id)) {
+        return res.status(401).json({ ok: false, error: 'Unauthorized: Valid agent key or session required.' });
+      }
+
       const activeUrl = tunnel_url || host_url || 'cloud-managed';
 
       await sql.query(
@@ -78,7 +82,8 @@ module.exports = async function handler(req, res) {
         [id, name, activeUrl, tunnel_url, clientIp, lan_ip, port, cpu, ram, os, metadata]
       );
 
-      return res.status(200).json({ ok: true, msg: `Heartbeat registered for ${name}`, id });
+      const agent_token = mintSessionToken('agent', { device_id: id });
+      return res.status(200).json({ ok: true, msg: `Heartbeat registered for ${name}`, id, agent_token });
     }
 
     // 3. DELETE: Remove device from cloud coordinator (Protected: requires admin session)

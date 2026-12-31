@@ -51,10 +51,17 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({ ok: true, command: rows[0] || null });
       }
 
-      // Querying commands or inspection requires user authentication
+      // Querying commands, audit log, or inspection requires user authentication
       const session = authenticateRequest(req);
       if (!session) {
         return res.status(401).json({ ok: false, error: 'Authentication required to inspect command history.' });
+      }
+
+      if (req.query.audit === '1') {
+        const rows = deviceId
+          ? await sql.query(`SELECT id, device_id, command, ip, created_at FROM fleet_audit WHERE device_id = $1 ORDER BY created_at DESC LIMIT 50;`, [deviceId])
+          : await sql.query(`SELECT id, device_id, command, ip, created_at FROM fleet_audit ORDER BY created_at DESC LIMIT 50;`);
+        return res.status(200).json({ ok: true, count: rows.length, logs: rows });
       }
 
       // Query single command status

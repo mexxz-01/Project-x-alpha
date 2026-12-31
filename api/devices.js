@@ -12,11 +12,23 @@ module.exports = async function handler(req, res) {
     await initSchema();
     const sql = getDb();
 
-    // 1. GET: List all registered fleet devices (Protected: requires admin session)
+    // 1. GET: List all registered fleet devices or alert config (Protected: requires admin session)
     if (req.method === 'GET') {
       const session = authenticateRequest(req);
       if (!session) {
         return res.status(401).json({ ok: false, error: 'Authentication required to view device fleet.' });
+      }
+
+      if (req.query.alerts === '1') {
+        const aRows = await sql.query(`SELECT webhook_url, cpu_threshold, notify_boot, updated_at FROM fleet_alert_config WHERE id = 'default';`);
+        const cfg = aRows[0] || { webhook_url: '', cpu_threshold: 95, notify_boot: true };
+        return res.status(200).json({
+          ok: true,
+          configured: Boolean(cfg.webhook_url || process.env.ALERT_WEBHOOK_URL),
+          cpu_threshold: cfg.cpu_threshold ?? 95,
+          notify_boot: cfg.notify_boot !== false,
+          updated_at: cfg.updated_at || null
+        });
       }
 
       const rows = await listFleetDevices(sql);
@@ -26,6 +38,34 @@ module.exports = async function handler(req, res) {
     // 2. POST: Register/Heartbeat from Agent OR Revoke/Unrevoke from Admin
     if (req.method === 'POST') {
       const body = req.body || {};
+
+      if (body.action === 'save_alert' || body.action === 'test_alert') {
+        const session = authenticateRequest(req);
+        if (!session) {
+          return res.status(401).json({ ok: false, error: 'Authentication required to manage alerts.' });
+        }
+        if (body.action === 'test_alert') {
+          const rows = await sql.query(`SELECT webhook_url FROM fleet_alert_config WHERE id = 'default';`);
+          const url = String(body.webhook_url || (rows[0] && rows[0].webhook_url) || process.env.ALERT_WEBHOOK_URL || '').trim();
+          if (!url) return res.status(400).json({ ok: false, error: 'No webhook URL configured.' });
+          const ok = await sendWebhookAlert(url, 'Project-X-Nano Test Alert', 'Push notifications are connected and operational.');
+          return res.status(ok ? 200 : 502).json({ ok, msg: ok ? 'Test alert delivered!' : 'Webhook delivery failed.' });
+        }
+        const webhookUrl = String(body.webhook_url || '').trim();
+        const cpuThreshold = Math.max(50, Math.min(100, Number(body.cpu_threshold) || 95));
+        const notifyBoot = body.notify_boot !== false;
+        await sql.query(
+          `INSERT INTO fleet_alert_config (id, webhook_url, cpu_threshold, notify_boot, updated_at)
+           VALUES ('default', $1, $2, $3, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             webhook_url = EXCLUDED.webhook_url,
+             cpu_threshold = EXCLUDED.cpu_threshold,
+             notify_boot = EXCLUDED.notify_boot,
+             updated_at = NOW();`,
+          [webhookUrl, cpuThreshold, notifyBoot]
+        );
+        return res.status(200).json({ ok: true, msg: 'Alert configuration saved.', cpu_threshold: cpuThreshold, notify_boot: notifyBoot });
+      }
 
       if (body.action === 'revoke' || body.action === 'unrevoke') {
         const session = authenticateRequest(req);

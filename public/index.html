@@ -3085,25 +3085,25 @@ setTimeout(checkBackendHealth, 500);
     if (typeof toast === 'function') toast(d.msg || d.error || 'Updated');
   };
   window.pxnLoadAudit = async () => {
-    const res = await fetch('/api/audit', { credentials: 'include', headers: authHdrs() });
+    const res = await fetch('/api/commands?audit=1', { credentials: 'include', headers: authHdrs() });
     const d = await res.json().catch(() => ({}));
     const out = document.getElementById('pxnPowerOut');
     if (out) { out.style.display = 'block'; out.textContent = JSON.stringify(d.logs || d, null, 2); }
   };
   window.pxnSaveAlert = async () => {
     const webhook_url = (document.getElementById('pxnAlertUrl').value || '').trim();
-    const res = await fetch('/api/alerts', {
+    const res = await fetch('/api/devices', {
       method: 'POST', credentials: 'include', headers: authHdrs(),
-      body: JSON.stringify({ webhook_url, cpu_threshold: 95, notify_boot: true })
+      body: JSON.stringify({ action: 'save_alert', webhook_url, cpu_threshold: 95, notify_boot: true })
     });
     const d = await res.json().catch(() => ({}));
     if (typeof toast === 'function') toast(d.msg || d.error || 'Saved');
   };
   window.pxnTestAlert = async () => {
     const webhook_url = (document.getElementById('pxnAlertUrl').value || '').trim();
-    const res = await fetch('/api/alerts', {
+    const res = await fetch('/api/devices', {
       method: 'POST', credentials: 'include', headers: authHdrs(),
-      body: JSON.stringify({ action: 'test', webhook_url })
+      body: JSON.stringify({ action: 'test_alert', webhook_url })
     });
     const d = await res.json().catch(() => ({}));
     if (typeof toast === 'function') toast(d.msg || d.error || 'Tested');

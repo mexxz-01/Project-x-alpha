@@ -11,64 +11,136 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 
-# Clear host and render animated Cyberpunk / Neon Banner
+# Enable VT100 / 24-bit RGB ANSI colors in Windows PowerShell 5.1
+try {
+    $vtCode = @"
+using System;
+using System.Runtime.InteropServices;
+public class VT {
+    [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int nStdHandle);
+    [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr hConsoleHandle, out int lpMode);
+    [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr hConsoleHandle, int dwMode);
+    public static void Enable() {
+        var h = GetStdHandle(-11);
+        int m;
+        if (GetConsoleMode(h, out m)) SetConsoleMode(h, m | 4);
+    }
+}
+"@
+    Add-Type -TypeDefinition $vtCode -ErrorAction SilentlyContinue
+    [VT]::Enable()
+} catch {}
+
 Clear-Host
-$esc = [char]27
-$bannerLines = @(
-    @{ Text = "  +======================================================================+"; Color = "DarkCyan" },
-    @{ Text = "  |  [#]  P R O J E C T  -  X  -  N A N O   ::   C L O U D   H U B  [#]  |"; Color = "Cyan" },
-    @{ Text = "  +======================================================================+"; Color = "DarkCyan" },
-    @{ Text = "    ____            _           _      __  __   _   _                     "; Color = "Cyan" },
-    @{ Text = "   |  _ \ _ __ ___ (_) ___  ___| |_    \ \/ /  | \ | | __ _ _ __   ___    "; Color = "Cyan" },
-    @{ Text = "   | |_) | '__/ _ \| |/ _ \/ __| __|____\  /___|  \| |/ _`` | '_ \ / _ \   "; Color = "Blue" },
-    @{ Text = "   |  __/| | | (_) | |  __/ (__| |_|____/  \___| |\  | (_| | | | | (_) |  "; Color = "DarkCyan" },
-    @{ Text = "   |_|   |_|  \___// |\___|\___|\__|   /_/\_\  |_| \_|\__,_|_| |_|\___/   "; Color = "Magenta" },
-    @{ Text = "                 |__/                                                     "; Color = "Magenta" },
-    @{ Text = "  :: NEXT-GEN PERSISTENT CLOUD FLEET HUB -- VERSION 2.5 NANO ::          "; Color = "White" },
-    @{ Text = "  [ Coordinator: $BackendUrl ]"; Color = "DarkGray" }
+$E = [char]27
+function C24($r, $g, $b, $txt) { return "$E[38;2;${r};${g};${b}m$txt$E[0m" }
+
+# 1. Fast Matrix / Cyber Hex Rain Intro (0.4s burst)
+$hexChars = @('0','1','A','F','X','9','7','E','#','*')
+$rng = New-Object System.Random
+for ($row = 0; $row -lt 6; $row++) {
+    $line = "  "
+    for ($col = 0; $col -lt 68; $col++) {
+        if ($rng.Next(0, 4) -eq 0) {
+            $ch = $hexChars[$rng.Next(0, $hexChars.Length)]
+            $g = $rng.Next(120, 255)
+            $line += (C24 0 $g 160 $ch)
+        } else {
+            $line += " "
+        }
+    }
+    Write-Host $line
+    Start-Sleep -Milliseconds 35
+}
+Start-Sleep -Milliseconds 120
+Clear-Host
+
+# 2. RGB Neon Gradient ASCII Banner
+$art = @(
+    "  +======================================================================+",
+    "  |  [#]  P R O J E C T  -  X  -  N A N O   ::   C L O U D   H U B  [#]  |",
+    "  +======================================================================+",
+    "    ____            _           _      __  __   _   _                     ",
+    "   |  _ \ _ __ ___ (_) ___  ___| |_    \ \/ /  | \ | | __ _ _ __   ___    ",
+    "   | |_) | '__/ _ \| |/ _ \/ __| __|____\  /___|  \| |/ _`` | '_ \ / _ \   ",
+    "   |  __/| | | (_) | |  __/ (__| |_|____/  \___| |\  | (_| | | | | (_) |  ",
+    "   |_|   |_|  \___// |\___|\___|\__|   /_/\_\  |_| \_|\__,_|_| |_|\___/   ",
+    "                 |__/                                                     "
 )
 
 Write-Host ""
-foreach ($line in $bannerLines) {
-    Write-Host $line.Text -ForegroundColor $line.Color
-    Start-Sleep -Milliseconds 25
+for ($idx = 0; $idx -lt $art.Count; $idx++) {
+    $t = $idx / [Math]::Max(1, ($art.Count - 1))
+    $r = [int](0 + 185 * $t)
+    $g = [int](245 - 165 * $t)
+    $b = 255
+    Write-Host (C24 $r $g $b $art[$idx])
+    Start-Sleep -Milliseconds 30
 }
 
-# Animated laser scanline
-Write-Host -NoNewline "  "
-$scanWidth = 72
-for ($s = 0; $s -le $scanWidth; $s += 4) {
-    $bar = ("=" * $s)
-    Write-Host -NoNewline "`r  $bar" -ForegroundColor Cyan
-    Start-Sleep -Milliseconds 10
+Write-Host ("  " + (C24 255 80 220 ":: NEXT-GEN PERSISTENT CLOUD FLEET HUB -- VERSION 2.5 NANO ::"))
+Write-Host ("  " + (C24 120 140 160 "[ Coordinator: $BackendUrl ]"))
+
+# 3. Animated Dual-Beam Laser Sweep
+for ($s = 0; $s -le 70; $s += 5) {
+    $left = "=" * $s
+    $tip = if ($s -lt 70) { ">>" } else { "==" }
+    Write-Host -NoNewline ("`r  " + (C24 0 255 255 $left) + (C24 255 80 220 $tip))
+    Start-Sleep -Milliseconds 12
 }
-Write-Host "`r  ========================================================================" -ForegroundColor DarkCyan
+Write-Host ("`r  " + (C24 0 210 255 ("=" * 72)))
+
+# 4. Cyber Boot Telemetry Lines
+$bootMsgs = @(
+    "[SYS] Initializing neural cloud uplink...",
+    "[NET] Negotiating TLS 1.3 handshake -> Vercel Global Edge...",
+    "[SEC] Arming anti-tamper watchdog shield..."
+)
+foreach ($bm in $bootMsgs) {
+    Write-Host ("  " + (C24 90 220 190 $bm))
+    Start-Sleep -Milliseconds 70
+}
 Write-Host ""
 
-# Sleek Animated Cyber Progress Function
+# 5. True-Color Animated Progress Bar
 function Show-NeonProgress {
     param(
         [string]$TaskName,
-        [int]$Steps = 20,
-        [int]$DelayMs = 20
+        [int]$Steps = 22,
+        [int]$DelayMs = 18
     )
-    $frames = @('[o  ]', '[ o ]', '[  o]', '[ o ]')
-    $label = if ($TaskName.Length -gt 44) { $TaskName.Substring(0, 44) } else { $TaskName.PadRight(44) }
+    $orb = @('(*   )', '( *  )', '(  * )', '(   *)', '(  * )', '( *  )')
+    $label = if ($TaskName.Length -gt 40) { $TaskName.Substring(0, 40) } else { $TaskName.PadRight(40) }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $barLen = 20
     for ($i = 0; $i -le $Steps; $i++) {
-        $spin = $frames[$i % $frames.Length]
+        $spin = $orb[$i % $orb.Length]
         $pct = [int](($i / $Steps) * 100)
-        $filledCount = [int](($i / $Steps) * 16)
-        $filled = "#" * $filledCount
-        $head = if ($filledCount -lt 16) { ">" } else { "" }
-        $emptyCount = [Math]::Max(0, 16 - $filledCount - $head.Length)
-        $empty = "." * $emptyCount
-        $col = if ($pct -lt 40) { "Yellow" } elseif ($pct -lt 85) { "Cyan" } else { "Green" }
-        Write-Host -NoNewline ("`r  {0} {1} [{2}{3}{4}] {5,3}% " -f $spin, $label, $filled, $head, $empty, $pct) -ForegroundColor $col
+        $filledCount = [int](($i / $Steps) * $barLen)
+        $bar = ""
+        for ($k = 0; $k -lt $barLen; $k++) {
+            if ($k -lt $filledCount) {
+                $ratio = $k / $barLen
+                $r = [int](0 + 40 * $ratio)
+                $g = [int](200 + 55 * $ratio)
+                $b = [int](255 - 120 * $ratio)
+                $bar += (C24 $r $g $b "#")
+            } elseif ($k -eq $filledCount -and $filledCount -lt $barLen) {
+                $bar += (C24 255 90 220 ">")
+            } else {
+                $bar += (C24 55 65 80 ".")
+            }
+        }
+        $spinStr = C24 0 230 255 $spin
+        $pctStr = C24 240 245 255 ("{0,3}%" -f $pct)
+        Write-Host -NoNewline ("`r  {0} {1} [{2}] {3} " -f $spinStr, $label, $bar, $pctStr)
         Start-Sleep -Milliseconds $DelayMs
     }
     $sw.Stop()
-    Write-Host ("`r  [OK]  {0} [################] 100% ({1}ms)" -f $label, $sw.ElapsedMilliseconds) -ForegroundColor Green
+    $okTag = C24 0 255 140 "[OK]"
+    $fullBar = C24 0 255 140 ("#" * $barLen)
+    $msTag = C24 110 220 160 ("({0}ms)" -f $sw.ElapsedMilliseconds)
+    Write-Host ("`r  {0}   {1} [{2}] 100% {3}" -f $okTag, $label, $fullBar, $msTag)
 }
 
 # 1. Target Directory in User AppData
@@ -206,14 +278,15 @@ try {
 }
 
 Write-Host ""
-$pulseColors = @("DarkGreen", "Green", "Cyan", "Green")
-foreach ($c in $pulseColors) {
-    Write-Host -NoNewline "`r  +======================================================================+" -ForegroundColor $c
-    Start-Sleep -Milliseconds 70
+$pulseFrames = @("  [(*) UPLINK LOCKED]", "  [( ) UPLINK LOCKED]", "  [(*) UPLINK LOCKED]", "  [(o) UPLINK ACTIVE]")
+foreach ($pf in $pulseFrames) {
+    Write-Host -NoNewline ("`r" + (C24 0 255 170 $pf))
+    Start-Sleep -Milliseconds 110
 }
 Write-Host ""
-Write-Host "  |                 PROJECT-X-NANO CLOUD FLEET ACTIVE                    |" -ForegroundColor Green
-Write-Host "  +======================================================================+" -ForegroundColor Green
+Write-Host (C24 0 255 140 "  +======================================================================+")
+Write-Host (C24 0 255 180 "  |                 PROJECT-X-NANO CLOUD FLEET ACTIVE                    |")
+Write-Host (C24 0 255 140 "  +======================================================================+")
 
 $summaryRows = @(
     @{ Key = "Device Identifier"; Val = $deviceId; Color = "Yellow" },

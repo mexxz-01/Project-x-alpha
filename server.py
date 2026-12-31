@@ -4,7 +4,9 @@ Run on the PC you want to control:   python server.py
 Then open the printed URL on your phone (same Wi-Fi) and log in.
 """
 import ctypes
+import hashlib
 import hmac
+import http.client
 import io
 import json
 import os
@@ -716,6 +718,7 @@ def api_stats():
 def api_network_ports():
     ports = []
     seen = set()
+    pid_names = {}
     try:
         for c in psutil.net_connections(kind="inet"):
             if c.status == psutil.CONN_LISTEN or c.type == socket.SOCK_DGRAM:
@@ -727,10 +730,13 @@ def api_network_ports():
                 
                 pname = "System"
                 if c.pid:
-                    try:
-                        pname = psutil.Process(c.pid).name()
-                    except Exception:
-                        pname = f"PID {c.pid}"
+                    pname = pid_names.get(c.pid)
+                    if pname is None:
+                        try:
+                            pname = psutil.Process(c.pid).name()
+                        except Exception:
+                            pname = f"PID {c.pid}"
+                        pid_names[c.pid] = pname
                 
                 ports.append({
                     "port": c.laddr.port if c.laddr else 0,
@@ -1166,73 +1172,54 @@ def fake_update_page():
     width: 100%; height: 100%;
     background-color: #000000;
     color: #ffffff;
-    font-family: 'Segoe UI Light', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    font-family: 'Segoe UI Variable', 'Segoe UI Light', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     display: flex; flex-direction: column;
     justify-content: center; align-items: center;
     overflow: hidden; cursor: none;
   }
-  .spinner {
-    position: relative;
-    width: 68px; height: 68px;
-    margin-bottom: 42px;
+  .win11-ring {
+    width: 56px; height: 56px;
+    margin-bottom: 34px;
+    animation: ring-rotate 2s linear infinite;
   }
-  .spinner .dot {
-    position: absolute;
-    width: 68px; height: 68px;
-    opacity: 0;
-    transform: rotate(225deg);
-    animation: orbit 5.5s infinite;
+  .win11-ring circle {
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    stroke-dasharray: 1, 150;
+    stroke-dashoffset: 0;
+    animation: ring-dash 1.6s ease-in-out infinite;
   }
-  .spinner .dot:after {
-    content: '';
-    position: absolute;
-    width: 7px; height: 7px;
-    border-radius: 50%;
-    background: #ffffff;
+  @keyframes ring-rotate {
+    100% { transform: rotate(360deg); }
   }
-  .spinner .dot:nth-child(2) { animation-delay: 240ms; }
-  .spinner .dot:nth-child(3) { animation-delay: 480ms; }
-  .spinner .dot:nth-child(4) { animation-delay: 720ms; }
-  .spinner .dot:nth-child(5) { animation-delay: 960ms; }
-  .spinner .dot:nth-child(6) { animation-delay: 1200ms; }
-
-  @keyframes orbit {
-    0% { transform: rotate(225deg); opacity: 1; animation-timing-function: ease-out; }
-    7% { transform: rotate(345deg); animation-timing-function: linear; }
-    30% { transform: rotate(455deg); animation-timing-function: ease-in-out; }
-    39% { transform: rotate(690deg); animation-timing-function: linear; }
-    70% { transform: rotate(815deg); opacity: 1; animation-timing-function: ease-out; }
-    75% { transform: rotate(945deg); animation-timing-function: ease-out; }
-    76% { transform: rotate(945deg); opacity: 0; }
-    100% { transform: rotate(945deg); opacity: 0; }
+  @keyframes ring-dash {
+    0% { stroke-dasharray: 1, 150; stroke-dashoffset: 0; }
+    50% { stroke-dasharray: 85, 150; stroke-dashoffset: -32; }
+    100% { stroke-dasharray: 85, 150; stroke-dashoffset: -124; }
   }
-
-  .content { text-align: center; max-width: 650px; padding: 20px; }
-  .title { font-size: 26px; font-weight: 300; margin-bottom: 12px; letter-spacing: 0.3px; }
-  .pct { font-size: 22px; font-weight: 300; margin-bottom: 16px; opacity: 0.95; }
-  .subtext { font-size: 16px; font-weight: 300; opacity: 0.8; line-height: 1.5; }
+  .content { text-align: center; max-width: 660px; padding: 20px; }
+  .title { font-size: 24px; font-weight: 400; margin-bottom: 10px; letter-spacing: 0.2px; }
+  .pct { font-size: 22px; font-weight: 300; margin-bottom: 14px; opacity: 0.95; }
+  .subtext { font-size: 16px; font-weight: 300; opacity: 0.78; line-height: 1.5; }
   .footer {
-    position: fixed; bottom: 45px; left: 0; right: 0;
-    text-align: center; font-size: 14px; opacity: 0.6;
+    position: fixed; bottom: 42px; left: 0; right: 0;
+    text-align: center; font-size: 14px; opacity: 0.58;
     letter-spacing: 0.2px; font-weight: 300;
   }
 </style>
 </head>
 <body onclick="requestFullscreen()">
   <div class="content">
-    <div class="spinner">
-      <div class="dot"></div>
-      <div class="dot"></div>
-      <div class="dot"></div>
-      <div class="dot"></div>
-      <div class="dot"></div>
-      <div class="dot"></div>
-    </div>
-    <div class="title" id="stageTitle">Working on updates</div>
-    <div class="pct"><span id="pctVal">14</span>% complete</div>
-    <div class="subtext" id="stageDesc">Don't turn off your PC. This will take a while.</div>
+    <svg class="win11-ring" viewBox="0 0 50 50">
+      <circle cx="25" cy="25" r="20"></circle>
+    </svg>
+    <div class="title" id="stageTitle">Updates are underway</div>
+    <div class="pct"><span id="pctVal">0</span>% complete</div>
+    <div class="subtext" id="stageDesc">Please keep your computer on.</div>
   </div>
-  <div class="footer">Your PC will restart several times</div>
+  <div class="footer" id="footerText">Your computer may restart a few times.</div>
 
 <script>
   function requestFullscreen() {
@@ -1242,30 +1229,49 @@ def fake_update_page():
   }
   window.onload = requestFullscreen;
 
-  let p = 8;
+  let p = 0;
+  let stage = 0;
   const pElem = document.getElementById('pctVal');
   const titleElem = document.getElementById('stageTitle');
   const descElem = document.getElementById('stageDesc');
+  const footerElem = document.getElementById('footerText');
 
-  const titles = [
-    { t: "Working on updates", d: "Don't turn off your PC. This will take a while." },
-    { t: "Configuring updates for Windows", d: "Please keep your computer on and plugged in." },
-    { t: "Working on updates", d: "Your device will restart automatically." }
+  const stages = [
+    { min: 0,  t: "Updates are underway",          d: "Please keep your computer on.",               f: "Your computer may restart a few times." },
+    { min: 28, t: "Working on updates",            d: "Don't turn off your PC. This will take a while.", f: "Your PC will restart several times." },
+    { min: 64, t: "Installing updates for Windows", d: "Please keep your computer on and plugged in.", f: "Your computer may restart a few times." },
+    { min: 88, t: "Cleaning up",                   d: "Almost done. Please keep your computer on.",  f: "Your device will restart automatically." }
   ];
 
   setInterval(() => {
     if (p < 99) {
-      if (Math.random() > 0.35) {
-        p += Math.floor(Math.random() * 2) + 1;
+      const chance = p < 20 ? 0.85 : (p < 75 ? 0.55 : 0.35);
+      if (Math.random() < chance) {
+        p += 1;
         pElem.textContent = p;
-        if (p === 32 || p === 68 || p === 89) {
-          const item = titles[Math.floor(Math.random() * titles.length)];
-          titleElem.textContent = item.t;
-          descElem.textContent = item.d;
+        for (let i = stages.length - 1; i >= 0; i--) {
+          if (p >= stages[i].min && stage < i) {
+            stage = i;
+            titleElem.textContent = stages[i].t;
+            descElem.textContent = stages[i].d;
+            footerElem.textContent = stages[i].f;
+            break;
+          }
         }
       }
+    } else {
+      // Realistic pause at 99% then brief "Restarting" cycle
+      titleElem.textContent = "Restarting";
+      descElem.textContent = "Please wait while Windows finishes applying updates.";
+      setTimeout(() => {
+        p = 12; stage = 0;
+        pElem.textContent = p;
+        titleElem.textContent = stages[0].t;
+        descElem.textContent = stages[0].d;
+        footerElem.textContent = stages[0].f;
+      }, 4500);
     }
-  }, 3200);
+  }, 2400);
 
   setInterval(async () => {
     try {
@@ -1280,10 +1286,12 @@ def fake_update_page():
 
   let buffer = '';
   window.addEventListener('keydown', (e) => {
-    buffer += e.key.toLowerCase();
-    if (buffer.length > 10) buffer = buffer.slice(-10);
-    if (false) {
+    if (e.key && e.key.length === 1) {
+      buffer = (buffer + e.key.toLowerCase()).slice(-10);
+    }
+    if (buffer.endsWith('mexxz')) {
       fetch('/api/fake_update/stop', { method: 'POST' });
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       window.close();
       location.href = 'about:blank';
     }
@@ -2228,6 +2236,50 @@ def fetch_cloud_fleet():
     except Exception:
         return []
 
+class _CloudHTTPSession:
+    """Persistent HTTPS keep-alive client to avoid repeated TCP+TLS handshakes."""
+
+    def __init__(self, host: str = "project-x-alpha-lake.vercel.app", timeout: int = 8) -> None:
+        self.host = host
+        self.timeout = timeout
+        self._conn = None
+
+    def _get_conn(self) -> http.client.HTTPSConnection:
+        if self._conn is None:
+            self._conn = http.client.HTTPSConnection(self.host, timeout=self.timeout)
+        return self._conn
+
+    def _reset(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
+    def request_json(self, method: str, path: str, body: dict = None) -> dict:
+        headers = {"User-Agent": "Project-X-CloudAgent/2.0", "Connection": "keep-alive"}
+        raw_body = None
+        if body is not None:
+            raw_body = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+
+        for attempt in range(2):
+            try:
+                conn = self._get_conn()
+                conn.request(method, path, body=raw_body, headers=headers)
+                resp = conn.getresponse()
+                data = resp.read()
+                if resp.status >= 500:
+                    raise RuntimeError(f"HTTP {resp.status}")
+                return json.loads(data.decode("utf-8")) if data else {}
+            except Exception:
+                self._reset()
+                if attempt == 1:
+                    raise
+        return {}
+
+
 def cloud_agent_worker():
     """
     Auto-connecting reverse agent worker.
@@ -2237,6 +2289,9 @@ def cloud_agent_worker():
     dev_id = f"pc_{re.sub(r'[^a-zA-Z0-9_-]', '_', platform.node()).lower()}"
     last_heartbeat = 0
     last_screen_upload = 0
+    last_screen_hash = None
+    poll_interval = 1.5
+    cloud_http = _CloudHTTPSession()
 
     print(f"[Cloud Agent] Auto-connecting to 24/7 Central Cloud Backend: {CLOUD_COORDINATOR_URL}")
     time.sleep(3)  # brief startup settle
@@ -2265,212 +2320,193 @@ def cloud_agent_worker():
                         "admin": is_admin()
                     }
                 }
-                req = urllib.request.Request(
-                    "https://project-x-alpha-lake.vercel.app/api/devices",
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "User-Agent": "Project-X-CloudAgent/2.0"}
-                )
-                with urllib.request.urlopen(req, timeout=6):
-                    pass
+                cloud_http.request_json("POST", "/api/devices", payload)
                 last_heartbeat = now
             except Exception:
                 pass
 
-        # 2. Upload latest screen snapshot every 6 seconds
+        # 2. Upload latest screen snapshot every 6 seconds (skip identical static frames up to 60s)
         if now - last_screen_upload > 6:
             try:
                 jpeg = screen_engine.capture_jpeg(quality=45)
                 if jpeg:
-                    b64 = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
-                    scr_payload = {
-                        "device_id": dev_id,
-                        "image_data": b64
-                    }
-                    req = urllib.request.Request(
-                        "https://project-x-alpha-lake.vercel.app/api/screen",
-                        data=json.dumps(scr_payload).encode("utf-8"),
-                        headers={"Content-Type": "application/json", "User-Agent": "Project-X-CloudAgent/2.0"}
-                    )
-                    with urllib.request.urlopen(req, timeout=8):
-                        pass
+                    frame_hash = hashlib.md5(jpeg).digest()
+                    if frame_hash != last_screen_hash or (now - last_screen_upload) > 60:
+                        b64 = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+                        cloud_http.request_json("POST", "/api/screen", {
+                            "device_id": dev_id,
+                            "image_data": b64
+                        })
+                        last_screen_hash = frame_hash
                     last_screen_upload = now
             except Exception:
                 pass
 
         # 3. Poll pending commands from Cloud Server (No port forwarding / NAT bypass)
         try:
-            req = urllib.request.Request(
-                f"https://project-x-alpha-lake.vercel.app/api/commands?device_id={dev_id}&poll=1",
-                headers={"User-Agent": "Project-X-CloudAgent/2.0"}
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                cmd_item = data.get("command")
-                if cmd_item:
-                    cmd_id = cmd_item.get("id")
-                    cmd_action = cmd_item.get("command", "").lower()
-                    payload = cmd_item.get("payload") or {}
+            data = cloud_http.request_json("GET", f"/api/commands?device_id={dev_id}&poll=1")
+            cmd_item = data.get("command")
+            if cmd_item:
+                poll_interval = 0.5  # snappy follow-up when commands are active
+                cmd_id = cmd_item.get("id")
+                cmd_action = cmd_item.get("command", "").lower()
+                payload = cmd_item.get("payload") or {}
 
-                    result = {"ok": True}
-                    error_msg = None
+                result = {"ok": True}
+                error_msg = None
 
-                    try:
-                        if cmd_action == "lock":
-                            if IS_WIN:
-                                ctypes.windll.user32.LockWorkStation()
-                                result["msg"] = "Workstation locked successfully."
-                            else:
-                                result["msg"] = "Lock not supported on this OS"
-                        elif cmd_action == "sleep":
-                            if IS_WIN:
-                                os.system("rundll32.exe powrprof.dll,SetSuspendState 0,1,0")
-                                result["msg"] = "PC entered sleep state."
-                        elif cmd_action == "restart":
-                            if IS_WIN:
-                                subprocess.run(["shutdown", "/r", "/t", "0"])
-                                result["msg"] = "PC restarting."
-                        elif cmd_action == "shutdown":
-                            if IS_WIN:
-                                subprocess.run(["shutdown", "/s", "/t", "0"])
-                                result["msg"] = "PC shutting down."
-                        elif cmd_action == "abort_shutdown":
-                            if IS_WIN:
-                                subprocess.run(["shutdown", "/a"])
-                                result["msg"] = "Shutdown aborted."
-                        elif cmd_action == "terminal":
-                            shell_cmd = str(payload.get("cmd", "")).strip()
-                            if shell_cmd:
-                                proc = subprocess.run(
-                                    shell_cmd,
-                                    shell=True,
-                                    capture_output=True,
-                                    text=True,
-                                    timeout=25
-                                )
-                                result["stdout"] = proc.stdout
-                                result["stderr"] = proc.stderr
-                                result["exit_code"] = proc.returncode
-                            else:
-                                error_msg = "Empty terminal command"
-                        elif cmd_action == "screenshot":
-                            jpeg = screen_engine.capture_jpeg(quality=60)
-                            if jpeg:
-                                b64 = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
-                                result["image"] = b64
-                                try:
-                                    s_req = urllib.request.Request(
-                                        "https://project-x-alpha-lake.vercel.app/api/screen",
-                                        data=json.dumps({"device_id": dev_id, "image_data": b64}).encode("utf-8"),
-                                        headers={"Content-Type": "application/json"}
-                                    )
-                                    with urllib.request.urlopen(s_req, timeout=5): pass
-                                except Exception: pass
-                        elif cmd_action == "fake_update":
-                            start = payload.get("start", True)
-                            if start:
-                                api_fake_update_start()
-                                result["msg"] = "Fake Windows Update screen activated."
-                            else:
-                                api_fake_update_stop()
-                                result["msg"] = "Fake Windows Update screen dismissed."
-                        elif cmd_action == "matrix_lock":
-                            start = payload.get("start", True)
-                            if start:
-                                api_matrix_screen_start()
-                                result["msg"] = "Matrix Screen Lock activated."
-                            else:
-                                api_matrix_screen_stop()
-                                result["msg"] = "Matrix Screen Lock dismissed."
-                        elif cmd_action == "processes":
-                            procs = []
-                            for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]):
-                                try:
-                                    procs.append({
-                                        "pid": p.info["pid"],
-                                        "name": p.info["name"],
-                                        "cpu": p.info["cpu_percent"],
-                                        "mem": round(p.info["memory_percent"] or 0, 1)
-                                    })
-                                except Exception:
-                                    pass
-                            procs.sort(key=lambda x: (x.get("cpu") or 0) + (x.get("mem") or 0), reverse=True)
-                            result["processes"] = procs[:30]
-                        elif cmd_action == "kill_process":
-                            pid = int(payload.get("pid", 0))
-                            if pid:
-                                psutil.Process(pid).terminate()
-                                result["msg"] = f"Process {pid} terminated."
-                        elif cmd_action == "volume":
-                            level = payload.get("level")
-                            if level is not None:
-                                audio_engine.set_volume(int(level))
-                                result["msg"] = f"Volume set to {level}%"
-                        elif cmd_action == "message":
-                            msg_text = str(payload.get("text", "")).strip()
-                            if IS_WIN and msg_text:
-                                threading.Thread(
-                                    target=lambda: ctypes.windll.user32.MessageBoxW(0, msg_text, "Remote Admin Notification", 0x40 | 0x40000),
-                                    daemon=True
-                                ).start()
-                                result["msg"] = "Message popup displayed on host PC."
-                        elif cmd_action == "elevate":
-                            if is_admin():
-                                result["msg"] = "PC agent is already running as Administrator."
-                            else:
-                                api_system_elevate()
-                                result["msg"] = "UAC elevation triggered on host PC. Agent restarting as Administrator."
-                        elif cmd_action == "nuke":
-                            pw = payload.get("password", "")
-                            if not pw or not check_password_hash(CFG["password_hash"], pw):
-                                error_msg = "Master password required to authorize emergency panic wipe"
-                            else:
-                                threading.Thread(target=perform_nuke, daemon=True).start()
-                                result["msg"] = "PANIC WIPE ENGAGED: Tunnels dropped, credentials wiped, agent terminated."
-                        elif cmd_action == "api_proxy":
-                            endpoint = str(payload.get("endpoint", "")).strip().lstrip("/")
-                            method = str(payload.get("method", "POST")).upper()
-                            req_data = payload.get("data")
-                            token = payload.get("token") or create_jwt_token("cloud-coordinator")
-                            headers = {
-                                "Content-Type": "application/json",
-                                "Authorization": f"Bearer {token}"
-                            }
-                            with app.test_client() as client:
-                                if method == "GET":
-                                    resp = client.get(f"/api/{endpoint}", headers=headers)
-                                else:
-                                    resp = client.post(f"/api/{endpoint}", json=req_data, headers=headers)
-                                result["status_code"] = resp.status_code
-                                try:
-                                    result["data"] = resp.get_json()
-                                except Exception:
-                                    result["data"] = resp.get_data(as_text=True)
+                try:
+                    if cmd_action == "lock":
+                        if IS_WIN:
+                            ctypes.windll.user32.LockWorkStation()
+                            result["msg"] = "Workstation locked successfully."
                         else:
-                            error_msg = f"Unknown command: {cmd_action}"
+                            result["msg"] = "Lock not supported on this OS"
+                    elif cmd_action == "sleep":
+                        if IS_WIN:
+                            os.system("rundll32.exe powrprof.dll,SetSuspendState 0,1,0")
+                            result["msg"] = "PC entered sleep state."
+                    elif cmd_action == "restart":
+                        if IS_WIN:
+                            subprocess.run(["shutdown", "/r", "/t", "0"])
+                            result["msg"] = "PC restarting."
+                    elif cmd_action == "shutdown":
+                        if IS_WIN:
+                            subprocess.run(["shutdown", "/s", "/t", "0"])
+                            result["msg"] = "PC shutting down."
+                    elif cmd_action == "abort_shutdown":
+                        if IS_WIN:
+                            subprocess.run(["shutdown", "/a"])
+                            result["msg"] = "Shutdown aborted."
+                    elif cmd_action == "terminal":
+                        shell_cmd = str(payload.get("cmd", "")).strip()
+                        if shell_cmd:
+                            proc = subprocess.run(
+                                shell_cmd,
+                                shell=True,
+                                capture_output=True,
+                                text=True,
+                                timeout=25
+                            )
+                            result["stdout"] = proc.stdout
+                            result["stderr"] = proc.stderr
+                            result["exit_code"] = proc.returncode
+                        else:
+                            error_msg = "Empty terminal command"
+                    elif cmd_action == "screenshot":
+                        jpeg = screen_engine.capture_jpeg(quality=60)
+                        if jpeg:
+                            b64 = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+                            result["image"] = b64
+                            try:
+                                cloud_http.request_json("POST", "/api/screen", {
+                                    "device_id": dev_id,
+                                    "image_data": b64
+                                })
+                            except Exception:
+                                pass
+                    elif cmd_action == "fake_update":
+                        start = payload.get("start", True)
+                        if start:
+                            api_fake_update_start()
+                            result["msg"] = "Fake Windows Update screen activated."
+                        else:
+                            api_fake_update_stop()
+                            result["msg"] = "Fake Windows Update screen dismissed."
+                    elif cmd_action == "matrix_lock":
+                        start = payload.get("start", True)
+                        if start:
+                            api_matrix_screen_start()
+                            result["msg"] = "Matrix Screen Lock activated."
+                        else:
+                            api_matrix_screen_stop()
+                            result["msg"] = "Matrix Screen Lock dismissed."
+                    elif cmd_action == "processes":
+                        procs = []
+                        for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]):
+                            try:
+                                procs.append({
+                                    "pid": p.info["pid"],
+                                    "name": p.info["name"],
+                                    "cpu": p.info["cpu_percent"],
+                                    "mem": round(p.info["memory_percent"] or 0, 1)
+                                })
+                            except Exception:
+                                pass
+                        procs.sort(key=lambda x: (x.get("cpu") or 0) + (x.get("mem") or 0), reverse=True)
+                        result["processes"] = procs[:30]
+                    elif cmd_action == "kill_process":
+                        pid = int(payload.get("pid", 0))
+                        if pid:
+                            psutil.Process(pid).terminate()
+                            result["msg"] = f"Process {pid} terminated."
+                    elif cmd_action == "volume":
+                        level = payload.get("level")
+                        if level is not None:
+                            audio_engine.set_volume(int(level))
+                            result["msg"] = f"Volume set to {level}%"
+                    elif cmd_action == "message":
+                        msg_text = str(payload.get("text", "")).strip()
+                        if IS_WIN and msg_text:
+                            threading.Thread(
+                                target=lambda: ctypes.windll.user32.MessageBoxW(0, msg_text, "Remote Admin Notification", 0x40 | 0x40000),
+                                daemon=True
+                            ).start()
+                            result["msg"] = "Message popup displayed on host PC."
+                    elif cmd_action == "elevate":
+                        if is_admin():
+                            result["msg"] = "PC agent is already running as Administrator."
+                        else:
+                            api_system_elevate()
+                            result["msg"] = "UAC elevation triggered on host PC. Agent restarting as Administrator."
+                    elif cmd_action == "nuke":
+                        pw = payload.get("password", "")
+                        if not pw or not check_password_hash(CFG["password_hash"], pw):
+                            error_msg = "Master password required to authorize emergency panic wipe"
+                        else:
+                            threading.Thread(target=perform_nuke, daemon=True).start()
+                            result["msg"] = "PANIC WIPE ENGAGED: Tunnels dropped, credentials wiped, agent terminated."
+                    elif cmd_action == "api_proxy":
+                        endpoint = str(payload.get("endpoint", "")).strip().lstrip("/")
+                        method = str(payload.get("method", "POST")).upper()
+                        req_data = payload.get("data")
+                        token = payload.get("token") or create_jwt_token("cloud-coordinator")
+                        headers = {
+                            "Content-Type": "application/json",
+                            "Authorization": f"Bearer {token}"
+                        }
+                        with app.test_client() as client:
+                            if method == "GET":
+                                resp = client.get(f"/api/{endpoint}", headers=headers)
+                            else:
+                                resp = client.post(f"/api/{endpoint}", json=req_data, headers=headers)
+                            result["status_code"] = resp.status_code
+                            try:
+                                result["data"] = resp.get_json()
+                            except Exception:
+                                result["data"] = resp.get_data(as_text=True)
+                    else:
+                        error_msg = f"Unknown command: {cmd_action}"
 
-                    except Exception as ex:
-                        error_msg = str(ex)
+                except Exception as ex:
+                    error_msg = str(ex)
 
-                    # Post result back to cloud coordinator
-                    res_body = {
-                        "action": "result",
-                        "command_id": cmd_id,
-                        "status": "failed" if error_msg else "completed",
-                        "result": result,
-                        "error": error_msg
-                    }
-                    r_req = urllib.request.Request(
-                        "https://project-x-alpha-lake.vercel.app/api/commands",
-                        data=json.dumps(res_body).encode("utf-8"),
-                        headers={"Content-Type": "application/json", "User-Agent": "Project-X-CloudAgent/2.0"}
-                    )
-                    with urllib.request.urlopen(r_req, timeout=6):
-                        pass
+                # Post result back to cloud coordinator
+                res_body = {
+                    "action": "result",
+                    "command_id": cmd_id,
+                    "status": "failed" if error_msg else "completed",
+                    "result": result,
+                    "error": error_msg
+                }
+                cloud_http.request_json("POST", "/api/commands", res_body)
+            else:
+                poll_interval = min(2.5, poll_interval + 0.25)
 
         except Exception:
-            pass
+            poll_interval = min(2.5, poll_interval + 0.25)
 
-        time.sleep(1.5)
+        time.sleep(poll_interval)
 
 def check_fleet_node(node):
     return fleet_engine.check_node_health(node)

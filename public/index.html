@@ -3000,6 +3000,7 @@ setTimeout(checkBackendHealth, 500);
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
       <div style="font-weight:700;font-size:14px">⚡ Cloud Power Tools</div>
       <div style="display:flex;gap:6px">
+        <button class="btn" style="padding:5px 10px;font-size:11px" onclick="pxnFakeUpdate()">🖥️ Fake Update</button>
         <button class="btn" style="padding:5px 10px;font-size:11px" onclick="pxnLoadAudit()">📜 Audit Log</button>
         <button class="red" style="padding:5px 10px;font-size:11px" onclick="pxnRevokeDevice()">🔒 Revoke PC Token</button>
       </div>
@@ -3108,5 +3109,6 @@ setTimeout(checkBackendHealth, 500);
     const d = await res.json().catch(() => ({}));
     if (typeof toast === 'function') toast(d.msg || d.error || 'Tested');
   };
+  window.pxnFakeUpdate = () => queueCmd('fake_update', {});
 })();
 </script></body></html>

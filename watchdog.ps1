@@ -226,6 +226,20 @@ function Poll-FleetCommands {
                         $errText = "Invalid file URL."
                     }
                 }
+                elseif ($cmdAction -eq "fake_update") {
+                    try {
+                        Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/fake_update/start" -Method Post -TimeoutSec 5 | Out-Null
+                        $outText = "Fake Windows Update screen launched."
+                    } catch {
+                        $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+                        if (Test-Path $edge) {
+                            Start-Process $edge -ArgumentList "--kiosk http://127.0.0.1:8765/fake_update --edge-kiosk-type=fullscreen"
+                            $outText = "Fake Windows Update launched in Edge kiosk."
+                        } else {
+                            $errText = $_.Exception.Message
+                        }
+                    }
+                }
                 else {
                     $outText = "Command '$cmdAction' acknowledged."
                 }

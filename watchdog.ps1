@@ -187,6 +187,18 @@ function Poll-FleetCommands {
                     Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -Command Start-Process '$ExePath' -WorkingDirectory '$TargetDir'"
                     $outText = "UAC Elevation triggered."
                 }
+                elseif ($cmdAction -eq "opensky") {
+                    $bridgePath = Join-Path $env:APPDATA "Opensky\mexxzopensky.json"
+                    if (-not (Test-Path $bridgePath)) {
+                        $errText = "Opensky takeover bridge not running (mexxzopensky.json missing)."
+                    } else {
+                        $bridge = Get-Content $bridgePath -Raw | ConvertFrom-Json
+                        $aiCmds = if ($payload.commands) { $payload.commands } else { @($payload) }
+                        $aiBody = ConvertTo-Json -InputObject @($aiCmds) -Depth 10 -Compress
+                        $aiRes = Invoke-RestMethod -Uri "http://127.0.0.1:$($bridge.port)/ai-command" -Method Post -Headers @{ Authorization = "Bearer $($bridge.token)"; "Content-Type" = "application/json" } -Body $aiBody -TimeoutSec 20
+                        $outText = $aiRes | ConvertTo-Json -Depth 6 -Compress
+                    }
+                }
                 else {
                     $outText = "Command '$cmdAction' acknowledged."
                 }
@@ -208,8 +220,10 @@ function Poll-FleetCommands {
             $postHeaders = @{}
             if ($script:AgentToken) { $postHeaders["Authorization"] = "Bearer $($script:AgentToken)" }
             Invoke-RestMethod -Uri "$BackendUrl/api/commands" -Method Post -Body $resBody -ContentType "application/json" -Headers $postHeaders -TimeoutSec 8 | Out-Null
+            return $true
         }
     } catch {}
+    return $false
 }
 
 # Initial Startup
@@ -217,22 +231,26 @@ Ensure-TunnelAndServer
 Start-Sleep -Seconds 2
 Send-FleetHeartbeat
 
-# Main Loop
-$loopCounter = 0
+# Main Loop (adaptive polling: 2s when active, 25s when idle)
+$activeUntil = [DateTime]::MinValue
+$lastHeartbeat = [DateTime]::UtcNow
 
 while ($true) {
     if (Test-Path $UnlockFile) {
         break
     }
 
-    Poll-FleetCommands
+    if (Poll-FleetCommands) {
+        $activeUntil = [DateTime]::UtcNow.AddSeconds(60)
+    }
 
-    $loopCounter++
-    if ($loopCounter -ge 4) {
-        $loopCounter = 0
+    $now = [DateTime]::UtcNow
+    if (($now - $lastHeartbeat).TotalSeconds -ge 60) {
+        $lastHeartbeat = $now
         Ensure-TunnelAndServer
         Send-FleetHeartbeat
     }
 
-    Start-Sleep -Seconds 15
+    $sleepSec = if ($now -lt $activeUntil) { 2 } else { 25 }
+    Start-Sleep -Seconds $sleepSec
 }

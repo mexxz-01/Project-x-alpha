@@ -1,5 +1,6 @@
 const { getDb, initSchema } = require('./db');
-const { setCorsHeaders, authenticateRequest } = require('./auth_util');
+const { setCorsHeaders, authenticateRequest, authenticateAgent } = require('./auth_util');
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB cap to protect Neon storage/quota
 
 module.exports = async function handler(req, res) {
   setCorsHeaders(req, res);
@@ -50,7 +51,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // 2. POST: Agent uploading screen capture (Agent worker upload)
+    // 2. POST: Agent uploading screen capture (Authenticated agent worker upload)
     if (req.method === 'POST') {
       const body = req.body || {};
       const deviceId = String(body.device_id || '').trim();
@@ -58,6 +59,15 @@ module.exports = async function handler(req, res) {
 
       if (!deviceId || !imageData) {
         return res.status(400).json({ error: 'device_id and image_data are required.' });
+      }
+
+      const agent = authenticateAgent(req, deviceId);
+      if (!agent) {
+        return res.status(401).json({ ok: false, error: 'Unauthorized: Agent authentication required to upload screen captures.' });
+      }
+
+      if (Buffer.byteLength(imageData, 'utf8') > MAX_IMAGE_BYTES) {
+        return res.status(413).json({ ok: false, error: 'Screen capture exceeds 2 MB limit.' });
       }
 
       await sql.query(

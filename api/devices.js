@@ -1,4 +1,4 @@
-const { getDb, initSchema } = require('./db');
+const { getDb, initSchema, listFleetDevices } = require('./db');
 const { setCorsHeaders, authenticateRequest, authenticateAgent, mintSessionToken } = require('./auth_util');
 
 module.exports = async function handler(req, res) {
@@ -19,17 +19,7 @@ module.exports = async function handler(req, res) {
         return res.status(401).json({ ok: false, error: 'Authentication required to view device fleet.' });
       }
 
-      const rows = await sql.query(`
-        SELECT 
-          id, name, host_url, tunnel_url, public_ip, lan_ip, port, cpu, ram, os,
-          CASE 
-            WHEN last_seen > NOW() - INTERVAL '90 seconds' THEN 'online'
-            ELSE 'offline'
-          END as status,
-          last_seen, metadata
-        FROM fleet_devices
-        ORDER BY last_seen DESC;
-      `);
+      const rows = await listFleetDevices(sql);
       return res.status(200).json({ ok: true, count: rows.length, devices: rows });
     }
 

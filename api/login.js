@@ -9,8 +9,8 @@ const {
 } = require('./auth_util');
 
 // Master password hash: scrypt:32768:8:1$w2drGdcnVxkA0z3j$bf177d84c9af8766383cc6a84e7ba5959b6c87d809d5b8eae7b180f1999a27698dc795552475125ebbec795597ee5e75b2d5a1e37ea0355f8a727e4e6a5ca50f
-const STORED_SALT = 'w2drGdcnVxkA0z3j';
-const STORED_HASH = 'bf177d84c9af8766383cc6a84e7ba5959b6c87d809d5b8eae7b180f1999a27698dc795552475125ebbec795597ee5e75b2d5a1e37ea0355f8a727e4e6a5ca50f';
+const STORED_SALT = process.env.MASTER_PASSWORD_SALT || 'w2drGdcnVxkA0z3j';
+const STORED_HASH = process.env.MASTER_PASSWORD_HASH || 'bf177d84c9af8766383cc6a84e7ba5959b6c87d809d5b8eae7b180f1999a27698dc795552475125ebbec795597ee5e75b2d5a1e37ea0355f8a727e4e6a5ca50f';
 
 function verifyMasterPassword(candidate) {
   if (!candidate || typeof candidate !== 'string') return false;

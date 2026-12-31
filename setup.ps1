@@ -11,41 +11,64 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 
-# Clear host and render Cyberpunk / Neon ASCII Banner
+# Clear host and render animated Cyberpunk / Neon Banner
 Clear-Host
+$esc = [char]27
+$bannerLines = @(
+    @{ Text = "  +======================================================================+"; Color = "DarkCyan" },
+    @{ Text = "  |  [#]  P R O J E C T  -  X  -  N A N O   ::   C L O U D   H U B  [#]  |"; Color = "Cyan" },
+    @{ Text = "  +======================================================================+"; Color = "DarkCyan" },
+    @{ Text = "    ____            _           _      __  __   _   _                     "; Color = "Cyan" },
+    @{ Text = "   |  _ \ _ __ ___ (_) ___  ___| |_    \ \/ /  | \ | | __ _ _ __   ___    "; Color = "Cyan" },
+    @{ Text = "   | |_) | '__/ _ \| |/ _ \/ __| __|____\  /___|  \| |/ _`` | '_ \ / _ \   "; Color = "Blue" },
+    @{ Text = "   |  __/| | | (_) | |  __/ (__| |_|____/  \___| |\  | (_| | | | | (_) |  "; Color = "DarkCyan" },
+    @{ Text = "   |_|   |_|  \___// |\___|\___|\__|   /_/\_\  |_| \_|\__,_|_| |_|\___/   "; Color = "Magenta" },
+    @{ Text = "                 |__/                                                     "; Color = "Magenta" },
+    @{ Text = "  :: NEXT-GEN PERSISTENT CLOUD FLEET HUB -- VERSION 2.5 NANO ::          "; Color = "White" },
+    @{ Text = "  [ Coordinator: $BackendUrl ]"; Color = "DarkGray" }
+)
+
 Write-Host ""
-Write-Host "    =================================================================" -ForegroundColor DarkCyan
-Write-Host "    [#]  P R O J E C T  -  X  -  N A N O   ::   C L O U D   H U B  [#]" -ForegroundColor Cyan
-Write-Host "    =================================================================" -ForegroundColor DarkCyan
-Write-Host "      ____             _           _          __  __     _   _                   " -ForegroundColor Cyan
-Write-Host "     |  _ \ _ __ ___  (_) ___  ___| |_        \ \/ /    | \ | | __ _ _ __   ___  " -ForegroundColor Cyan
-Write-Host "     | |_) | '__/ _ \ | |/ _ \/ __| __|  ____  \  / ____|  \| |/ _` | '_ \ / _ \ " -ForegroundColor Cyan
-Write-Host "     |  __/| | | (_) || |  __/ (__| |_  |____| /  \|____| |\  | (_| | | | | (_) |" -ForegroundColor DarkCyan
-Write-Host "     |_|   |_|  \___// |\___|\___|\__|        /_/\_\    |_| \_|\__,_|_| |_|\___/ " -ForegroundColor DarkCyan
-Write-Host "                   |__/                                                          " -ForegroundColor DarkCyan
-Write-Host "    :: NEXT-GEN PERSISTENT CLOUD FLEET HUB -- VERSION 2.5 NANO ::" -ForegroundColor Magenta
-Write-Host "    [ Coordinator URL: $BackendUrl ]" -ForegroundColor DarkGray
-Write-Host "    =================================================================" -ForegroundColor DarkCyan
+foreach ($line in $bannerLines) {
+    Write-Host $line.Text -ForegroundColor $line.Color
+    Start-Sleep -Milliseconds 25
+}
+
+# Animated laser scanline
+Write-Host -NoNewline "  "
+$scanWidth = 72
+for ($s = 0; $s -le $scanWidth; $s += 4) {
+    $bar = ("=" * $s)
+    Write-Host -NoNewline "`r  $bar" -ForegroundColor Cyan
+    Start-Sleep -Milliseconds 10
+}
+Write-Host "`r  ========================================================================" -ForegroundColor DarkCyan
 Write-Host ""
 
-# Sleek Console Animated Progress Function
+# Sleek Animated Cyber Progress Function
 function Show-NeonProgress {
     param(
         [string]$TaskName,
         [int]$Steps = 20,
         [int]$DelayMs = 20
     )
-    $chars = @('|', '/', '-', '\')
-    Write-Host -NoNewline "  [*] $TaskName " -ForegroundColor Yellow
+    $frames = @('[o  ]', '[ o ]', '[  o]', '[ o ]')
+    $label = if ($TaskName.Length -gt 44) { $TaskName.Substring(0, 44) } else { $TaskName.PadRight(44) }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
     for ($i = 0; $i -le $Steps; $i++) {
-        $spinner = $chars[$i % $chars.Length]
+        $spin = $frames[$i % $frames.Length]
         $pct = [int](($i / $Steps) * 100)
-        $filled = "=" * [int]($i / 2)
-        $empty = " " * (10 - [int]($i / 2))
-        Write-Host -NoNewline "`r  [$spinner] $TaskName [$filled$empty] $pct% " -ForegroundColor Cyan
+        $filledCount = [int](($i / $Steps) * 16)
+        $filled = "#" * $filledCount
+        $head = if ($filledCount -lt 16) { ">" } else { "" }
+        $emptyCount = [Math]::Max(0, 16 - $filledCount - $head.Length)
+        $empty = "." * $emptyCount
+        $col = if ($pct -lt 40) { "Yellow" } elseif ($pct -lt 85) { "Cyan" } else { "Green" }
+        Write-Host -NoNewline ("`r  {0} {1} [{2}{3}{4}] {5,3}% " -f $spin, $label, $filled, $head, $empty, $pct) -ForegroundColor $col
         Start-Sleep -Milliseconds $DelayMs
     }
-    Write-Host "`r  [+] $TaskName [==========] 100% OK" -ForegroundColor Green
+    $sw.Stop()
+    Write-Host ("`r  [OK]  {0} [################] 100% ({1}ms)" -f $label, $sw.ElapsedMilliseconds) -ForegroundColor Green
 }
 
 # 1. Target Directory in User AppData
@@ -183,25 +206,31 @@ try {
 }
 
 Write-Host ""
-Write-Host "==========================================================================" -ForegroundColor Green
-Write-Host "               PROJECT-X-NANO CLOUD FLEET ACTIVE                         " -ForegroundColor Green
-Write-Host "==========================================================================" -ForegroundColor Green
-Write-Host "  Device Identifier : $deviceId" -ForegroundColor Yellow
-Write-Host "  Machine Name      : $devName" -ForegroundColor Yellow
-if ($pingOk) {
-    Write-Host "  Server Ping       : PING SUCCESSFUL ($serverLatency ms to $BackendUrl)" -ForegroundColor Green
-} else {
-    Write-Host "  Server Ping       : REACHED VIA FALLBACK AGENT TUNNEL" -ForegroundColor Yellow
+$pulseColors = @("DarkGreen", "Green", "Cyan", "Green")
+foreach ($c in $pulseColors) {
+    Write-Host -NoNewline "`r  +======================================================================+" -ForegroundColor $c
+    Start-Sleep -Milliseconds 70
 }
-if ($connected) {
-    Write-Host "  Cloud Connection  : ONLINE & CONNECTED TO 24/7 FLEET HUB" -ForegroundColor Green
-} else {
-    Write-Host "  Cloud Connection  : ESTABLISHING REVERSE TUNNEL (Agent active)" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "  |                 PROJECT-X-NANO CLOUD FLEET ACTIVE                    |" -ForegroundColor Green
+Write-Host "  +======================================================================+" -ForegroundColor Green
+
+$summaryRows = @(
+    @{ Key = "Device Identifier"; Val = $deviceId; Color = "Yellow" },
+    @{ Key = "Machine Name";      Val = $devName;  Color = "Yellow" },
+    @{ Key = "Server Ping";       Val = $(if ($pingOk) { "PING SUCCESSFUL ($serverLatency ms)" } else { "REACHED VIA FALLBACK AGENT TUNNEL" }); Color = $(if ($pingOk) { "Green" } else { "Yellow" }) },
+    @{ Key = "Cloud Connection";  Val = $(if ($connected) { "ONLINE & CONNECTED TO 24/7 FLEET HUB" } else { "ESTABLISHING REVERSE TUNNEL (Agent active)" }); Color = $(if ($connected) { "Green" } else { "Cyan" }) },
+    @{ Key = "Serverless Hub";    Val = $BackendUrl; Color = "Cyan" },
+    @{ Key = "Local LAN Hub";     Val = "http://${ip}:8765"; Color = "Gray" },
+    @{ Key = "Install Location";  Val = $InstallDir; Color = "Gray" }
+)
+
+foreach ($row in $summaryRows) {
+    Write-Host -NoNewline ("  |  {0,-18}: " -f $row.Key) -ForegroundColor DarkGray
+    Write-Host $row.Val -ForegroundColor $row.Color
+    Start-Sleep -Milliseconds 35
 }
-Write-Host "  Serverless Hub    : $BackendUrl" -ForegroundColor Cyan
-Write-Host "  Local LAN Hub     : http://${ip}:8765" -ForegroundColor Gray
-Write-Host "  Install Location  : $InstallDir" -ForegroundColor Gray
-Write-Host "==========================================================================" -ForegroundColor Green
+Write-Host "  +======================================================================+" -ForegroundColor Green
 Write-Host ""
 
 if ($Host.UI.RawUI.KeyAvailable -or [Environment]::UserInteractive) {

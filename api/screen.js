@@ -23,6 +23,8 @@ module.exports = async function handler(req, res) {
       const deviceId = String(req.query.device_id || '').trim();
       if (!deviceId) return res.status(400).json({ error: 'device_id required' });
 
+      await sql.query(`UPDATE fleet_devices SET stream_until = NOW() + INTERVAL '45 seconds' WHERE id = $1;`, [deviceId]).catch(() => {});
+
       const rows = await sql.query(
         `SELECT device_id, image_data, updated_at
          FROM fleet_screens

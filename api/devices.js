@@ -23,9 +23,28 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({ ok: true, count: rows.length, devices: rows });
     }
 
-    // 2. POST: Register or Heartbeat from Host Device Agent
+    // 2. POST: Register/Heartbeat from Agent OR Revoke/Unrevoke from Admin
     if (req.method === 'POST') {
       const body = req.body || {};
+
+      if (body.action === 'revoke' || body.action === 'unrevoke') {
+        const session = authenticateRequest(req);
+        if (!session) {
+          return res.status(401).json({ ok: false, error: 'Authentication required to revoke or restore a device.' });
+        }
+        const targetId = String(body.id || body.device_id || '').trim();
+        if (!targetId) return res.status(400).json({ error: 'Device ID is required.' });
+        const isRevoke = body.action === 'revoke';
+        await sql.query(
+          `UPDATE fleet_devices
+           SET revoked = $1,
+               token_version = CASE WHEN $1 THEN COALESCE(token_version, 1) + 1 ELSE COALESCE(token_version, 1) END
+           WHERE id = $2;`,
+          [isRevoke, targetId]
+        );
+        return res.status(200).json({ ok: true, msg: isRevoke ? `Device ${targetId} revoked.` : `Device ${targetId} restored.`, id: targetId, revoked: isRevoke });
+      }
+
       const rawHost = body.host || body.hostname || body.name || '';
       const fallbackId = rawHost ? rawHost.toLowerCase().replace(/[^a-z0-9_-]/g, '-') : ('device-' + Date.now().toString(36));
       const id = String(body.id || body.device_id || fallbackId).trim();
@@ -51,7 +70,15 @@ module.exports = async function handler(req, res) {
 
       const activeUrl = tunnel_url || host_url || 'cloud-managed';
 
-      await sql.query(
+      const existing = await sql.query(
+        `SELECT revoked, token_version, stream_until FROM fleet_devices WHERE id = $1;`,
+        [id]
+      );
+      if (existing.length > 0 && existing[0].revoked) {
+        return res.status(403).json({ ok: false, error: 'Device token revoked by administrator.' });
+      }
+
+      const rows = await sql.query(
         `
         INSERT INTO fleet_devices (id, name, host_url, tunnel_url, public_ip, lan_ip, port, cpu, ram, os, status, last_seen, metadata)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'online', NOW(), $11::jsonb)
@@ -67,13 +94,17 @@ module.exports = async function handler(req, res) {
           os = EXCLUDED.os,
           status = 'online',
           last_seen = NOW(),
-          metadata = EXCLUDED.metadata;
+          metadata = EXCLUDED.metadata
+        RETURNING token_version, stream_until;
       `,
         [id, name, activeUrl, tunnel_url, clientIp, lan_ip, port, cpu, ram, os, metadata]
       );
 
-      const agent_token = mintSessionToken('agent', { device_id: id });
-      return res.status(200).json({ ok: true, msg: `Heartbeat registered for ${name}`, id, agent_token });
+      const tokenVersion = (rows[0] && rows[0].token_version) || 1;
+      const streamUntil = rows[0] && rows[0].stream_until;
+      const streamActive = Boolean(streamUntil && new Date(streamUntil).getTime() > Date.now());
+      const agent_token = mintSessionToken('agent', { device_id: id, token_version: tokenVersion });
+      return res.status(200).json({ ok: true, msg: `Heartbeat registered for ${name}`, id, agent_token, stream_active: streamActive });
     }
 
     // 3. DELETE: Remove device from cloud coordinator (Protected: requires admin session)

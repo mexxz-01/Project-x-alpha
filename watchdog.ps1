@@ -45,6 +45,7 @@ $computer = $env:COMPUTERNAME
 $devName = $computer
 $deviceId = "pc_" + ($computer.ToLower() -replace '[^a-z0-9_-]', '_')
 $script:AgentToken = $env:PXN_AGENT_TOKEN
+$script:StreamActive = $false
 
 function Get-TunnelUrl {
     if (Test-Path $PublicUrlFile) {
@@ -146,6 +147,7 @@ function Send-FleetHeartbeat {
         if ($script:AgentToken) { $headers["Authorization"] = "Bearer $($script:AgentToken)" }
         $hbRes = Invoke-RestMethod -Uri "$BackendUrl/api/devices" -Method Post -Body $bodyJson -ContentType "application/json" -Headers $headers -TimeoutSec 8
         if ($hbRes.agent_token) { $script:AgentToken = $hbRes.agent_token }
+        if ($null -ne $hbRes.stream_active) { $script:StreamActive = [bool]$hbRes.stream_active }
     } catch {}
 }
 
@@ -197,6 +199,31 @@ function Poll-FleetCommands {
                         $aiBody = ConvertTo-Json -InputObject @($aiCmds) -Depth 10 -Compress
                         $aiRes = Invoke-RestMethod -Uri "http://127.0.0.1:$($bridge.port)/ai-command" -Method Post -Headers @{ Authorization = "Bearer $($bridge.token)"; "Content-Type" = "application/json" } -Body $aiBody -TimeoutSec 20
                         $outText = $aiRes | ConvertTo-Json -Depth 6 -Compress
+                    }
+                }
+                elseif ($cmdAction -eq "wol") {
+                    $macStr = "$($payload.mac)".Trim() -replace '[:-]', ''
+                    if ($macStr -match '^[0-9a-fA-F]{12}$') {
+                        $macBytes = for ($b = 0; $b -lt 12; $b += 2) { [Convert]::ToByte($macStr.Substring($b, 2), 16) }
+                        $packet = [byte[]](,0xFF * 6) + ($macBytes * 16)
+                        $udp = New-Object System.Net.Sockets.UdpClient
+                        $udp.EnableBroadcast = $true
+                        $udp.Send($packet, $packet.Length, ([System.Net.IPAddress]::Broadcast), 9) | Out-Null
+                        $udp.Close()
+                        $outText = "Wake-on-LAN magic packet sent to $($payload.mac)."
+                    } else {
+                        $errText = "Invalid MAC address: $($payload.mac)"
+                    }
+                }
+                elseif ($cmdAction -eq "fetch_file") {
+                    $fileUrl = "$($payload.url)".Trim()
+                    $fileName = if ($payload.filename) { [System.IO.Path]::GetFileName("$($payload.filename)") } else { "pxn_download_$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()).bin" }
+                    if ($fileUrl -match '^https?://') {
+                        $dest = Join-Path "$env:USERPROFILE\Downloads" $fileName
+                        curl.exe -L -s -o "$dest" "$fileUrl"
+                        $outText = "Downloaded to $dest"
+                    } else {
+                        $errText = "Invalid file URL."
                     }
                 }
                 else {

@@ -32,8 +32,30 @@ async function initSchema() {
         os VARCHAR(255),
         status VARCHAR(32) DEFAULT 'online',
         last_seen TIMESTAMPTZ DEFAULT NOW(),
+        revoked BOOLEAN DEFAULT false,
+        token_version INT DEFAULT 1,
+        stream_until TIMESTAMPTZ,
         metadata JSONB DEFAULT '{}'::jsonb
       );
+    `);
+
+    await sql.query(`ALTER TABLE fleet_devices ADD COLUMN IF NOT EXISTS revoked BOOLEAN DEFAULT false;`);
+    await sql.query(`ALTER TABLE fleet_devices ADD COLUMN IF NOT EXISTS token_version INT DEFAULT 1;`);
+    await sql.query(`ALTER TABLE fleet_devices ADD COLUMN IF NOT EXISTS stream_until TIMESTAMPTZ;`);
+
+    await sql.query(`
+      CREATE TABLE IF NOT EXISTS fleet_audit (
+        id VARCHAR(64) PRIMARY KEY,
+        device_id VARCHAR(64) NOT NULL,
+        command VARCHAR(64) NOT NULL,
+        ip VARCHAR(64),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+
+    await sql.query(`
+      CREATE INDEX IF NOT EXISTS idx_fleet_audit_created
+        ON fleet_audit (created_at DESC);
     `);
 
     await sql.query(`
@@ -85,10 +107,20 @@ async function listFleetDevices(sql) {
         WHEN last_seen > NOW() - INTERVAL '90 seconds' THEN 'online'
         ELSE 'offline'
       END as status,
+      revoked, token_version, stream_until,
       last_seen, metadata
     FROM fleet_devices
     ORDER BY last_seen DESC;
   `);
 }
 
-module.exports = { getDb, initSchema, listFleetDevices };
+async function logAudit(sql, { deviceId, command, ip }) {
+  const id = 'aud_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  await sql.query(
+    `INSERT INTO fleet_audit (id, device_id, command, ip, created_at)
+     VALUES ($1, $2, $3, $4, NOW());`,
+    [id, deviceId, command, ip || 'unknown']
+  ).catch(() => {});
+}
+
+module.exports = { getDb, initSchema, listFleetDevices, logAudit };

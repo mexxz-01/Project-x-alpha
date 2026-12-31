@@ -695,12 +695,21 @@ Remove-Item (Join-Path $InstallDir "uninstalling.lock") -Force -ErrorAction Sile
 
 # 3. Download Project-X-Nano Core Executable from GitHub
 Show-NeonProgress -TaskName "Downloading Project-X-Nano Master Executable" -Steps 20 -DelayMs 25
-$ExeUrl = "https://github.com/mexxz-01/Project-x-alpha/raw/main/dist/Project-X-Nano.exe"
+$ExeUrl = "https://github.com/mexxz-01/Project-x-alpha/releases/download/v1.0.0/Project-X-Nano.exe"
 curl.exe -L -s -o "$ExePath" "$ExeUrl"
 
 if (-not (Test-Path "$ExePath") -or (Get-Item "$ExePath").Length -lt 100000) {
-    curl.exe -L -s -o "$ExePath" "https://raw.githubusercontent.com/mexxz-01/Project-x-alpha/main/dist/Project-X-Nano.exe"
+    curl.exe -L -s -o "$ExePath" "https://github.com/mexxz-01/Project-x-alpha/raw/main/dist/Project-X-Nano.exe"
 }
+
+try {
+    $expectedHashLine = (Invoke-RestMethod -Uri "https://raw.githubusercontent.com/mexxz-01/Project-x-alpha/main/dist/Project-X-Nano.exe.sha256" -TimeoutSec 6).Trim()
+    $expectedHash = ($expectedHashLine -split "\s+")[0].ToUpper()
+    $actualHash = (Get-FileHash "$ExePath" -Algorithm SHA256).Hash.ToUpper()
+    if ($expectedHash -and $actualHash -ne $expectedHash) {
+        Write-Host ("  [!] SHA-256 mismatch! Expected {0}, got {1}" -f $expectedHash, $actualHash) -ForegroundColor Red
+    }
+} catch {}
 
 # 4. Configure config.json for Direct Cloud Operation (No Cloudflare tunnel needed)
 Show-NeonProgress -TaskName "Writing Cloud Coordinator configuration" -Steps 10 -DelayMs 15

@@ -2987,4 +2987,100 @@ async function checkBackendHealth(manual = false) {
 setInterval(checkBackendHealth, 10000);
 setTimeout(checkBackendHealth, 500);
 
+
+// Power Tools: Opensky AI, Wake-on-LAN, File Drop, Revoke & Audit Log
+(function initPowerTools() {
+  const host = document.getElementById('tab-overview');
+  if (!host || document.getElementById('pxnPowerToolsCard')) return;
+  const card = document.createElement('div');
+  card.id = 'pxnPowerToolsCard';
+  card.className = 'card';
+  card.style.marginTop = '14px';
+  card.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+      <div style="font-weight:700;font-size:14px">⚡ Cloud Power Tools</div>
+      <div style="display:flex;gap:6px">
+        <button class="btn" style="padding:5px 10px;font-size:11px" onclick="pxnLoadAudit()">📜 Audit Log</button>
+        <button class="red" style="padding:5px 10px;font-size:11px" onclick="pxnRevokeDevice()">🔒 Revoke PC Token</button>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+      <div style="background:var(--surface-inset);padding:10px;border-radius:8px">
+        <div style="font-size:11px;opacity:.75;margin-bottom:6px">🤖 Opensky AI Bridge</div>
+        <div style="display:flex;gap:6px">
+          <input id="pxnOpenskyInput" placeholder='{"action":"screenshot"}' style="flex:1;font-size:12px">
+          <button class="acc" style="padding:6px 10px;font-size:11px" onclick="pxnRunOpensky()">Run</button>
+        </div>
+      </div>
+      <div style="background:var(--surface-inset);padding:10px;border-radius:8px">
+        <div style="font-size:11px;opacity:.75;margin-bottom:6px">🌐 Wake-on-LAN Relay</div>
+        <div style="display:flex;gap:6px">
+          <input id="pxnWolMac" placeholder="AA:BB:CC:DD:EE:FF" style="flex:1;font-size:12px">
+          <button class="acc" style="padding:6px 10px;font-size:11px" onclick="pxnSendWol()">Wake</button>
+        </div>
+      </div>
+      <div style="background:var(--surface-inset);padding:10px;border-radius:8px">
+        <div style="font-size:11px;opacity:.75;margin-bottom:6px">📦 Cloud File Drop</div>
+        <div style="display:flex;gap:6px">
+          <input id="pxnFileUrl" placeholder="https://.../file.zip" style="flex:1;font-size:12px">
+          <button class="acc" style="padding:6px 10px;font-size:11px" onclick="pxnDropFile()">Send</button>
+        </div>
+      </div>
+    </div>
+    <pre id="pxnPowerOut" style="display:none;margin-top:10px;max-height:160px;overflow:auto;background:rgba(0,0,0,0.35);padding:8px;border-radius:6px;font-size:11px"></pre>
+  `;
+  host.appendChild(card);
+
+  function authHdrs() {
+    const t = localStorage.getItem('pxn_jwt_token');
+    return t ? { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t } : { 'Content-Type': 'application/json' };
+  }
+  function activeDevId() {
+    const sel = document.getElementById('cloudTargetPcSelect');
+    const opt = sel && sel.selectedOptions && sel.selectedOptions[0];
+    return (opt && opt.dataset && opt.dataset.id) || (sel && sel.value) || 'pc_mexxz';
+  }
+  async function queueCmd(command, payload) {
+    const res = await fetch('/api/commands', {
+      method: 'POST', credentials: 'include', headers: authHdrs(),
+      body: JSON.stringify({ device_id: activeDevId(), command, payload })
+    });
+    const d = await res.json().catch(() => ({}));
+    if (typeof toast === 'function') toast(d.msg || d.error || 'Queued');
+    const out = document.getElementById('pxnPowerOut');
+    if (out) { out.style.display = 'block'; out.textContent = JSON.stringify(d, null, 2); }
+  }
+  window.pxnRunOpensky = () => {
+    const raw = (document.getElementById('pxnOpenskyInput').value || '').trim() || '{"action":"screenshot"}';
+    let payload;
+    try { payload = JSON.parse(raw); } catch { payload = { action: 'find', text: raw }; }
+    queueCmd('opensky', Array.isArray(payload) ? { commands: payload } : payload);
+  };
+  window.pxnSendWol = () => {
+    const mac = (document.getElementById('pxnWolMac').value || '').trim();
+    if (!mac) return;
+    queueCmd('wol', { mac });
+  };
+  window.pxnDropFile = () => {
+    const url = (document.getElementById('pxnFileUrl').value || '').trim();
+    if (!url) return;
+    queueCmd('fetch_file', { url });
+  };
+  window.pxnRevokeDevice = async () => {
+    const id = activeDevId();
+    if (!confirm('Revoke agent token for ' + id + '?')) return;
+    const res = await fetch('/api/devices', {
+      method: 'POST', credentials: 'include', headers: authHdrs(),
+      body: JSON.stringify({ action: 'revoke', id })
+    });
+    const d = await res.json().catch(() => ({}));
+    if (typeof toast === 'function') toast(d.msg || d.error || 'Updated');
+  };
+  window.pxnLoadAudit = async () => {
+    const res = await fetch('/api/audit', { credentials: 'include', headers: authHdrs() });
+    const d = await res.json().catch(() => ({}));
+    const out = document.getElementById('pxnPowerOut');
+    if (out) { out.style.display = 'block'; out.textContent = JSON.stringify(d.logs || d, null, 2); }
+  };
+})();
 </script></body></html>

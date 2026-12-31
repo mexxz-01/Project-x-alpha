@@ -1,4 +1,4 @@
-const { getDb, initSchema } = require('./db');
+const { getDb, initSchema, logAudit } = require('./db');
 const { setCorsHeaders, authenticateRequest, authenticateAgent } = require('./auth_util');
 const crypto = require('crypto');
 
@@ -19,11 +19,18 @@ module.exports = async function handler(req, res) {
       const commandId = String(req.query.id || req.query.command_id || '').trim();
       const isPoll = req.query.poll === '1' || req.query.poll === 'true';
 
-      // Agent polling for work (authenticated, atomic claim in a single round-trip)
+      // Agent polling for work (authenticated, revocation-checked, atomic claim in a single round-trip)
       if (isPoll && deviceId) {
         const agent = authenticateAgent(req, deviceId);
         if (!agent) {
           return res.status(401).json({ ok: false, error: 'Unauthorized: Agent authentication required to poll commands.' });
+        }
+
+        if (agent.role === 'agent') {
+          const devRows = await sql.query(`SELECT revoked, token_version FROM fleet_devices WHERE id = $1;`, [deviceId]);
+          if (devRows.length > 0 && (devRows[0].revoked || (devRows[0].token_version || 1) !== (agent.token_version || 1))) {
+            return res.status(401).json({ ok: false, error: 'Unauthorized: Agent token revoked or expired.' });
+          }
         }
 
         const rows = await sql.query(
@@ -128,6 +135,9 @@ module.exports = async function handler(req, res) {
          VALUES ($1, $2, $3, $4::jsonb, 'pending', NOW());`,
         [cmdId, deviceId, command, payload]
       );
+
+      const clientIp = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+      await logAudit(sql, { deviceId, command, ip: clientIp });
 
       // Periodically prune old completed/failed commands (>24h) to keep index lean
       if (Math.random() < 0.05) {

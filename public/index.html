@@ -3026,6 +3026,14 @@ setTimeout(checkBackendHealth, 500);
           <button class="acc" style="padding:6px 10px;font-size:11px" onclick="pxnDropFile()">Send</button>
         </div>
       </div>
+      <div style="background:var(--surface-inset);padding:10px;border-radius:8px">
+        <div style="font-size:11px;opacity:.75;margin-bottom:6px">🔔 Phone Push Alerts (Discord / ntfy)</div>
+        <div style="display:flex;gap:6px">
+          <input id="pxnAlertUrl" placeholder="https://ntfy.sh/my-pxn or Discord webhook" style="flex:1;font-size:12px">
+          <button class="acc" style="padding:6px 10px;font-size:11px" onclick="pxnSaveAlert()">Save</button>
+          <button class="btn" style="padding:6px 10px;font-size:11px" onclick="pxnTestAlert()">Test</button>
+        </div>
+      </div>
     </div>
     <pre id="pxnPowerOut" style="display:none;margin-top:10px;max-height:160px;overflow:auto;background:rgba(0,0,0,0.35);padding:8px;border-radius:6px;font-size:11px"></pre>
   `;
@@ -3081,6 +3089,24 @@ setTimeout(checkBackendHealth, 500);
     const d = await res.json().catch(() => ({}));
     const out = document.getElementById('pxnPowerOut');
     if (out) { out.style.display = 'block'; out.textContent = JSON.stringify(d.logs || d, null, 2); }
+  };
+  window.pxnSaveAlert = async () => {
+    const webhook_url = (document.getElementById('pxnAlertUrl').value || '').trim();
+    const res = await fetch('/api/alerts', {
+      method: 'POST', credentials: 'include', headers: authHdrs(),
+      body: JSON.stringify({ webhook_url, cpu_threshold: 95, notify_boot: true })
+    });
+    const d = await res.json().catch(() => ({}));
+    if (typeof toast === 'function') toast(d.msg || d.error || 'Saved');
+  };
+  window.pxnTestAlert = async () => {
+    const webhook_url = (document.getElementById('pxnAlertUrl').value || '').trim();
+    const res = await fetch('/api/alerts', {
+      method: 'POST', credentials: 'include', headers: authHdrs(),
+      body: JSON.stringify({ action: 'test', webhook_url })
+    });
+    const d = await res.json().catch(() => ({}));
+    if (typeof toast === 'function') toast(d.msg || d.error || 'Tested');
   };
 })();
 </script></body></html>

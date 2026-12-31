@@ -1,4 +1,4 @@
-const { getDb, initSchema, listFleetDevices } = require('./db');
+const { getDb, initSchema, listFleetDevices, sendWebhookAlert } = require('./db');
 const { setCorsHeaders, authenticateRequest, authenticateAgent, mintSessionToken } = require('./auth_util');
 
 module.exports = async function handler(req, res) {
@@ -71,12 +71,14 @@ module.exports = async function handler(req, res) {
       const activeUrl = tunnel_url || host_url || 'cloud-managed';
 
       const existing = await sql.query(
-        `SELECT revoked, token_version, stream_until FROM fleet_devices WHERE id = $1;`,
+        `SELECT revoked, token_version, stream_until, last_seen, last_alert_at FROM fleet_devices WHERE id = $1;`,
         [id]
       );
       if (existing.length > 0 && existing[0].revoked) {
         return res.status(403).json({ ok: false, error: 'Device token revoked by administrator.' });
       }
+      const wasOffline = existing.length === 0 || !existing[0].last_seen || (Date.now() - new Date(existing[0].last_seen).getTime() > 180000);
+      const lastAlertMs = existing[0] && existing[0].last_alert_at ? new Date(existing[0].last_alert_at).getTime() : 0;
 
       const rows = await sql.query(
         `
@@ -104,6 +106,26 @@ module.exports = async function handler(req, res) {
       const streamUntil = rows[0] && rows[0].stream_until;
       const streamActive = Boolean(streamUntil && new Date(streamUntil).getTime() > Date.now());
       const agent_token = mintSessionToken('agent', { device_id: id, token_version: tokenVersion });
+
+      // Dispatch push alerts on boot or high CPU (with 5-min cooldown)
+      if (wasOffline || cpu >= 80) {
+        try {
+          const alertRows = await sql.query(`SELECT webhook_url, cpu_threshold, notify_boot FROM fleet_alert_config WHERE id = 'default';`);
+          const cfg = alertRows[0];
+          const webhookUrl = (cfg && cfg.webhook_url) || process.env.ALERT_WEBHOOK_URL;
+          if (webhookUrl) {
+            if (wasOffline && (!cfg || cfg.notify_boot !== false)) {
+              await sendWebhookAlert(webhookUrl, `🟢 PC Online: ${name}`, `Device ${id} (${lan_ip || clientIp}) connected.`);
+            }
+            const thresh = (cfg && cfg.cpu_threshold) || 95;
+            if (cpu >= thresh && (Date.now() - lastAlertMs > 300000)) {
+              await sql.query(`UPDATE fleet_devices SET last_alert_at = NOW() WHERE id = $1;`, [id]);
+              await sendWebhookAlert(webhookUrl, `🔥 High CPU: ${name}`, `CPU at ${cpu}% (RAM ${ram}%) on ${id}.`);
+            }
+          }
+        } catch {}
+      }
+
       return res.status(200).json({ ok: true, msg: `Heartbeat registered for ${name}`, id, agent_token, stream_active: streamActive });
     }
 

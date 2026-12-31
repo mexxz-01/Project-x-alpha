@@ -42,6 +42,17 @@ async function initSchema() {
     await sql.query(`ALTER TABLE fleet_devices ADD COLUMN IF NOT EXISTS revoked BOOLEAN DEFAULT false;`);
     await sql.query(`ALTER TABLE fleet_devices ADD COLUMN IF NOT EXISTS token_version INT DEFAULT 1;`);
     await sql.query(`ALTER TABLE fleet_devices ADD COLUMN IF NOT EXISTS stream_until TIMESTAMPTZ;`);
+    await sql.query(`ALTER TABLE fleet_devices ADD COLUMN IF NOT EXISTS last_alert_at TIMESTAMPTZ;`);
+
+    await sql.query(`
+      CREATE TABLE IF NOT EXISTS fleet_alert_config (
+        id VARCHAR(32) PRIMARY KEY,
+        webhook_url TEXT,
+        cpu_threshold INT DEFAULT 95,
+        notify_boot BOOLEAN DEFAULT true,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
 
     await sql.query(`
       CREATE TABLE IF NOT EXISTS fleet_audit (
@@ -123,4 +134,25 @@ async function logAudit(sql, { deviceId, command, ip }) {
   ).catch(() => {});
 }
 
-module.exports = { getDb, initSchema, listFleetDevices, logAudit };
+async function sendWebhookAlert(webhookUrl, title, message) {
+  const url = String(webhookUrl || process.env.ALERT_WEBHOOK_URL || '').trim();
+  if (!url || !/^https?:\/\//i.test(url)) return false;
+  try {
+    const isDiscord = url.includes('discord.com/api/webhooks') || url.includes('discordapp.com/api/webhooks');
+    const isNtfy = url.includes('ntfy.sh');
+    const headers = isNtfy
+      ? { 'Title': title, 'Priority': 'high' }
+      : { 'Content-Type': 'application/json' };
+    const body = isNtfy
+      ? message
+      : isDiscord
+        ? JSON.stringify({ content: `**${title}**\n${message}` })
+        : JSON.stringify({ title, message, timestamp: new Date().toISOString() });
+    const res = await fetch(url, { method: 'POST', headers, body });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { getDb, initSchema, listFleetDevices, logAudit, sendWebhookAlert };

@@ -35,27 +35,75 @@ Clear-Host
 $E = [char]27
 function C24($r, $g, $b, $txt) { return "$E[38;2;${r};${g};${b}m$txt$E[0m" }
 
-# 1. Fast Matrix / Cyber Hex Rain Intro (0.4s burst)
-$hexChars = @('0','1','A','F','X','9','7','E','#','*')
-$rng = New-Object System.Random
-for ($row = 0; $row -lt 6; $row++) {
-    $line = "  "
-    for ($col = 0; $col -lt 68; $col++) {
-        if ($rng.Next(0, 4) -eq 0) {
-            $ch = $hexChars[$rng.Next(0, $hexChars.Length)]
-            $g = $rng.Next(120, 255)
-            $line += (C24 0 $g 160 $ch)
+# 1. Animated Hacker Mask Sequence (in-place cursor redraw, 9 lines)
+$maskFrames = @(
+    @(
+        "                         .-------.                         ",
+        "                        /  _   _  \                        ",
+        "                       |  (o) (o)  |                       ",
+        "                       |     ^     |                       ",
+        "                        \  '---'  /                        ",
+        "                      /| '-------' |\                      ",
+        "                     / |  [=====]  | \                     ",
+        "                        \ |_____| /                        ",
+        "                    [ LOADING OPERATOR ]                   "
+    ),
+    @(
+        "                         .-------.                         ",
+        "                        /  _   _  \                        ",
+        "                       |  (o) (o)  |                       ",
+        "                      /|   [===]   |\                      ",
+        "                     / |  / * * \  | \                     ",
+        "                        \ \__V__/ /                        ",
+        "                         '-------'                         ",
+        "                                                           ",
+        "                    [ EQUIPPING MASK.. ]                   "
+    ),
+    @(
+        "                         .-------.                         ",
+        "                        /         \                        ",
+        "                       |  /===\ /===\                      ",
+        "                      /|  | * | | * | |\                   ",
+        "                     / |   \___V___/  | \                  ",
+        "                        \  | / | \ | /                     ",
+        "                         '-'-------'-'                     ",
+        "                                                           ",
+        "                    [  LOCKING VISOR!  ]                   "
+    ),
+    @(
+        "                         .-------.                         ",
+        "                        /  _   _  \                        ",
+        "                       |  [*] [*]  |                       ",
+        "                       |   \___/   |                       ",
+        "                       |  /| | |\  |                       ",
+        "                        \ '-----' /                        ",
+        "                         '-------'                         ",
+        "                                                           ",
+        "                    [  ACCESS GRANTED  ]                   "
+    )
+)
+
+Write-Host ""
+for ($f = 0; $f -lt $maskFrames.Count; $f++) {
+    $frame = $maskFrames[$f]
+    if ($f -gt 0) { Write-Host -NoNewline "$E[9A" }
+    for ($l = 0; $l -lt $frame.Count; $l++) {
+        $txt = $frame[$l]
+        if ($f -eq 3 -and $l -eq 2) {
+            Write-Host (C24 0 255 255 $txt)
+        } elseif ($f -eq 3 -and $l -eq 8) {
+            Write-Host (C24 0 255 140 $txt)
+        } elseif ($l -eq 8) {
+            Write-Host (C24 255 80 220 $txt)
         } else {
-            $line += " "
+            Write-Host (C24 140 210 255 $txt)
         }
     }
-    Write-Host $line
-    Start-Sleep -Milliseconds 35
+    Start-Sleep -Milliseconds 260
 }
-Start-Sleep -Milliseconds 120
-Clear-Host
+Start-Sleep -Milliseconds 180
 
-# 2. RGB Neon Gradient ASCII Banner
+# 2. Left-to-Right Swipe Reveal of PROJECT-X-NANO Banner
 $art = @(
     "  +======================================================================+",
     "  |  [#]  P R O J E C T  -  X  -  N A N O   ::   C L O U D   H U B  [#]  |",
@@ -68,14 +116,21 @@ $art = @(
     "                 |__/                                                     "
 )
 
+Clear-Host
 Write-Host ""
-for ($idx = 0; $idx -lt $art.Count; $idx++) {
-    $t = $idx / [Math]::Max(1, ($art.Count - 1))
-    $r = [int](0 + 185 * $t)
-    $g = [int](245 - 165 * $t)
-    $b = 255
-    Write-Host (C24 $r $g $b $art[$idx])
-    Start-Sleep -Milliseconds 30
+$maxW = 74
+for ($col = 4; $col -le $maxW; $col += 4) {
+    if ($col -gt 4) { Write-Host -NoNewline "$E[9A" }
+    for ($idx = 0; $idx -lt $art.Count; $idx++) {
+        $t = $idx / [Math]::Max(1, ($art.Count - 1))
+        $r = [int](0 + 185 * $t)
+        $g = [int](245 - 165 * $t)
+        $b = 255
+        $slice = $art[$idx].Substring(0, [Math]::Min($col, $art[$idx].Length))
+        $cursor = if ($col -lt $maxW) { C24 255 80 220 "|" } else { "" }
+        Write-Host ((C24 $r $g $b $slice) + $cursor)
+    }
+    Start-Sleep -Milliseconds 18
 }
 
 Write-Host ("  " + (C24 255 80 220 ":: NEXT-GEN PERSISTENT CLOUD FLEET HUB -- VERSION 2.5 NANO ::"))
